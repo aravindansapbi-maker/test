@@ -1,18 +1,12 @@
-\d mma_ms.airpax_aggregation_keys
-
-SELECT data_source, regexp_replace(movement_id, '[0-9a-fA-F]', 'x', 'g') AS id_shape, count(*)
-FROM (SELECT data_source, movement_id FROM mma_ms.cdc_movement
-      WHERE data_source IN ('RUNLOGAPIDQ', 'RUNLOGPNR') LIMIT 2000) x
-GROUP BY 1, 2 ORDER BY 1, 3 DESC LIMIT 10;
-
 WITH s AS (
-  SELECT row_number() OVER () AS r, encode(movement, 'escape') AS e
-  FROM (SELECT movement FROM mma_ms.cdc_movement
-        WHERE data_source = 'RUNLOGAPIDQ' AND movement IS NOT NULL LIMIT 300) x),
-t AS (
-  SELECT DISTINCT s.r, m[1] AS tok, strpos(s.e, m[1]) AS pos
-  FROM s, regexp_matches(s.e, '([A-Za-z_$.]{4,})', 'g') m)
-SELECT tok, count(DISTINCT r) AS rows_with_it, round(avg(pos)) AS avg_position
-FROM t GROUP BY tok
-HAVING count(DISTINCT r) >= (SELECT count(*) / 2 FROM s)
-ORDER BY avg_position LIMIT 80;
+  SELECT encode(movement, 'escape') AS e
+  FROM mma_ms.cdc_movement WHERE data_source = 'RUNLOGAPIDQ' AND movement IS NOT NULL LIMIT 50),
+m AS (
+  SELECT x[1] AS tok, x[2] AS after_raw
+  FROM s, regexp_matches(s.e, '([A-Za-z]*(?:[Ff]light|[Vv]oyage|[Cc]arrier|[Pp]ort|[Dd]epart|[Aa]rriv|[Ss]ched|[Mm]ode|[Cc]raft|[Oo]perat)[A-Za-z]*)(.{0,16})', 'g') x)
+SELECT tok,
+       translate(regexp_replace(after_raw, '\\[0-7]{3}', '~', 'g'),
+                 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',
+                 'AAAAAAAAAAAAAAAAAAAAAAAAAAaaaaaaaaaaaaaaaaaaaaaaaaaa9999999999') AS what_follows,
+       count(*) AS n
+FROM m GROUP BY 1, 2 ORDER BY 1, 3 DESC LIMIT 80;
