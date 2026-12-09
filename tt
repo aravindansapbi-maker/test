@@ -1,4 +1,11 @@
-SELECT regexp_replace(movement_id, '[0-9a-fA-F]', 'x', 'g') AS id_shape, count(*)
-FROM (SELECT movement_id FROM mma_ms.airpax_entity_movement
-      WHERE departure_time > now() - interval '3 days' LIMIT 2000) x
-GROUP BY 1 ORDER BY 2 DESC LIMIT 5;
+SELECT scheduled_departure_timestamp::date AS day,
+       count(DISTINCT booking_movement_id) AS bookings, count(DISTINCT movement_id) AS movements
+FROM mma_ms.airpax_aggregation_keys
+WHERE scheduled_departure_timestamp > now() - interval '14 days'
+  AND scheduled_departure_timestamp < now() + interval '7 days'
+GROUP BY 1 ORDER BY 1;
+
+
+SELECT max(departure_time) AS latest_departure,
+       count(*) FILTER (WHERE departure_time > now() - interval '30 days') AS last_30_days
+FROM mma_ms.airpax_entity_movement;
