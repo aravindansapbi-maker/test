@@ -1,1 +1,11 @@
-export PSQL_CMD='PGPASSWORD="$MMA_CDC_MOVEMENTSTORE_USER_PASSWORD" psql -h "$MMA_CDC_MOVEMENTSTORE_ENDPOINT" -d "$MMA_CDC_MOVEMENTSTORE_DATABASE" -U "$MMA_CDC_MOVEMENTSTORE_USER_NAME"'
+SELECT encode(substring(movement from 1 for 6), 'hex') AS first_bytes,
+       count(*) AS rows, round(avg(length(movement))) AS avg_bytes
+FROM (SELECT movement FROM mma_ms.cdc_movement LIMIT 2000) x
+GROUP BY 1 ORDER BY 2 DESC LIMIT 8;
+
+
+SELECT k, count(*) FILTER (WHERE position(convert_to(k, 'UTF8') in movement) > 0) AS rows_with_it
+FROM (SELECT movement FROM mma_ms.cdc_movement LIMIT 2000) x,
+     unnest(ARRAY['SOFT-DELETE', 'flight', 'Flight', 'carrier', 'Carrier', 'departure', 'Departure',
+                  'arrival', 'Arrival', 'Port', 'port', 'mode', 'Mode', 'voyage', '":', '<']) k
+GROUP BY k ORDER BY k;
