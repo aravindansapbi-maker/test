@@ -1,0 +1,24 @@
+python3 - <<'EOF'
+p = '/tmp/agg_metrics_loader.py'
+s = open(p).read()
+R = [
+ ("'passenger_ref', 'superseded_by'],", "'passenger_ref'],"),
+ ("        self.doc_is_array = cols.get('airpax_aggregation_keys', {}).get('document_numbers', '') == 'ARRAY'\n",
+  "        self.doc_is_array = cols.get('airpax_aggregation_keys', {}).get('document_numbers', '') == 'ARRAY'\n"
+  "        self.has_sup = 'superseded_by' in cols.get('airpax_aggregation_keys', {})\n"),
+ ("    pe = 'x.payload'\n",
+  "    pe = 'x.payload'\n    sup = 'max(k.superseded_by)' if getattr(src, 'has_sup', True) else 'NULL::text'\n"),
+ ("           max(k.superseded_by)                        AS superseded_by",
+  "           {sup}                        AS superseded_by"),
+ ("        log('CDC store: all columns found (incl. superseded_by)')",
+  "        log('CDC store: all needed columns found')\n"
+  "    if not src.has_sup:\n"
+  "        log('NOTE: no superseded_by column - merged-into-soft-deleted / other-booking counts will be 0')"),
+]
+for old, new in R:
+    if s.count(old) != 1:
+        raise SystemExit('patch did not match: ' + old[:50])
+    s = s.replace(old, new)
+open(p, 'w').write(s)
+print('patched OK')
+EOF
