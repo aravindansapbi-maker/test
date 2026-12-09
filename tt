@@ -1,11 +1,14 @@
-SELECT scheduled_departure_timestamp::date AS day,
-       count(DISTINCT booking_movement_id) AS bookings, count(DISTINCT movement_id) AS movements
-FROM mma_ms.airpax_aggregation_keys
-WHERE scheduled_departure_timestamp > now() - interval '14 days'
-  AND scheduled_departure_timestamp < now() + interval '7 days'
-GROUP BY 1 ORDER BY 1;
-
-
-SELECT max(departure_time) AS latest_departure,
-       count(*) FILTER (WHERE departure_time > now() - interval '30 days') AS last_30_days
-FROM mma_ms.airpax_entity_movement;
+WITH s AS (
+  (SELECT data_source, encode(movement, 'escape') AS e FROM mma_ms.cdc_movement
+   WHERE data_source = 'RUNLOGAPIDQ' AND movement IS NOT NULL LIMIT 200)
+  UNION ALL
+  (SELECT data_source, encode(movement, 'escape') AS e FROM mma_ms.cdc_movement
+   WHERE data_source = 'RUNLOGPNR' AND movement IS NOT NULL LIMIT 200)),
+m AS (
+  SELECT data_source, x[1] AS k, x[2] AS after_raw
+  FROM s, regexp_matches(s.e, '((?:flightDetails|[Vv]oyage|itinerary|STANDARDISED)[.:][A-Za-z_.]+)(.{0,24})', 'g') x)
+SELECT data_source, k,
+       translate(after_raw, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',
+                            'AAAAAAAAAAAAAAAAAAAAAAAAAAaaaaaaaaaaaaaaaaaaaaaaaaaa9999999999') AS what_follows,
+       count(*) AS n
+FROM m GROUP BY 1, 2, 3 ORDER BY 1, 2, 4 DESC LIMIT 120;
