@@ -1,15 +1,23 @@
-SELECT data_source, count(*) AS rows, count(movement) AS with_payload,
-       round(avg(length(movement))) AS avg_bytes
-FROM mma_ms.cdc_movement
-GROUP BY 1 ORDER BY 2 DESC;
+SELECT data_source, count(*) AS rows, count(search_optimised_json) AS with_json,
+       count(svx_id) AS with_svx, count(booking_movement_id) AS with_booking
+FROM mma_ms.cdc_movement GROUP BY 1 ORDER BY 2 DESC;
 
-SELECT encode(substring(movement from 1 for 6), 'hex') AS first_bytes, count(*) AS rows
-FROM (SELECT movement FROM mma_ms.cdc_movement WHERE movement IS NOT NULL LIMIT 2000) x
-GROUP BY 1 ORDER BY 2 DESC LIMIT 8;
+WITH RECURSIVE s AS (
+  SELECT search_optimised_json AS j FROM mma_ms.cdc_movement
+  WHERE data_source IN ('RUNLOGAPIDQ', 'APIDQ') AND search_optimised_json IS NOT NULL LIMIT 200),
+t(path, v) AS (
+  SELECT ''::text, j FROM s
+  UNION ALL
+  SELECT t.path || CASE WHEN e.key IS NULL THEN '[]' ELSE '.' || e.key END, e.value
+  FROM t CROSS JOIN LATERAL (
+      SELECT key, value FROM jsonb_each(CASE WHEN jsonb_typeof(t.v) = 'object' THEN t.v END)
+      UNION ALL
+      SELECT NULL, value FROM jsonb_array_elements(CASE WHEN jsonb_typeof(t.v) = 'array' THEN t.v END)) e
+)
+SELECT path, jsonb_typeof(v) AS type, count(*) AS n, max(length(v::text)) AS max_len
+FROM t WHERE path <> '' GROUP BY 1, 2 ORDER BY 1;
 
-
-SELECT k, count(*) FILTER (WHERE position(convert_to(k, 'UTF8') in movement) > 0) AS rows_with_it
-FROM (SELECT movement FROM mma_ms.cdc_movement WHERE movement IS NOT NULL LIMIT 2000) x,
-     unnest(ARRAY['SOFT-DELETE', 'flight', 'Flight', 'carrier', 'Carrier', 'departure', 'Departure',
-                  'arrival', 'Arrival', 'Port', 'port', 'mode', 'Mode', 'voyage', '":', '<']) k
-GROUP BY k ORDER BY k;
+SELECT data_source, regexp_replace(movement_id, '[0-9a-fA-F]', 'x', 'g') AS id_shape, count(*)
+FROM (SELECT data_source, movement_id FROM mma_ms.cdc_movement
+      WHERE data_source IN ('APIDQ', 'PNR', 'RUNLOGAPIDQ', 'RUNLOGPNR') LIMIT 4000) x
+GROUP BY 1, 2 ORDER BY 1, 3 DESC LIMIT 12;
