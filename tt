@@ -1,24 +1,12 @@
-python3 - <<'EOF'
-p = '/tmp/agg_metrics_loader.py'
-s = open(p).read()
-R = [
- ("'passenger_ref', 'superseded_by'],", "'passenger_ref'],"),
- ("        self.doc_is_array = cols.get('airpax_aggregation_keys', {}).get('document_numbers', '') == 'ARRAY'\n",
-  "        self.doc_is_array = cols.get('airpax_aggregation_keys', {}).get('document_numbers', '') == 'ARRAY'\n"
-  "        self.has_sup = 'superseded_by' in cols.get('airpax_aggregation_keys', {})\n"),
- ("    pe = 'x.payload'\n",
-  "    pe = 'x.payload'\n    sup = 'max(k.superseded_by)' if getattr(src, 'has_sup', True) else 'NULL::text'\n"),
- ("           max(k.superseded_by)                        AS superseded_by",
-  "           {sup}                        AS superseded_by"),
- ("        log('CDC store: all columns found (incl. superseded_by)')",
-  "        log('CDC store: all needed columns found')\n"
-  "    if not src.has_sup:\n"
-  "        log('NOTE: no superseded_by column - merged-into-soft-deleted / other-booking counts will be 0')"),
-]
-for old, new in R:
-    if s.count(old) != 1:
-        raise SystemExit('patch did not match: ' + old[:50])
-    s = s.replace(old, new)
-open(p, 'w').write(s)
-print('patched OK')
-EOF
+-- 1. what the payload starts with (file "magic number"), on a sample of rows
+SELECT encode(substring(movement from 1 for 6), 'hex') AS first_bytes,
+       count(*) AS rows, round(avg(length(movement))) AS avg_bytes
+FROM (SELECT movement FROM mma_ms.cdc_movement LIMIT 2000) x
+GROUP BY 1 ORDER BY 2 DESC LIMIT 8;
+
+-- 2. which field names appear as readable text in the payload
+SELECT k, count(*) FILTER (WHERE position(convert_to(k, 'UTF8') in movement) > 0) AS rows_with_it
+FROM (SELECT movement FROM mma_ms.cdc_movement LIMIT 2000) x,
+     unnest(ARRAY['SOFT-DELETE', 'flight', 'Flight', 'carrier', 'Carrier', 'departure', 'Departure',
+                  'arrival', 'Arrival', 'Port', 'port', 'mode', 'Mode', 'voyage', '":', '<']) k
+GROUP BY k ORDER BY k;
