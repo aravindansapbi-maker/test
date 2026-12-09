@@ -1,14 +1,15 @@
 WITH s AS (
   (SELECT data_source, encode(movement, 'escape') AS e FROM mma_ms.cdc_movement
-   WHERE data_source = 'RUNLOGAPIDQ' AND movement IS NOT NULL LIMIT 200)
+   WHERE data_source = 'RUNLOGPNR' AND movement IS NOT NULL LIMIT 200)
   UNION ALL
   (SELECT data_source, encode(movement, 'escape') AS e FROM mma_ms.cdc_movement
-   WHERE data_source = 'RUNLOGPNR' AND movement IS NOT NULL LIMIT 200)),
+   WHERE data_source = 'RUNLOGAPIDQ' AND movement IS NOT NULL LIMIT 200)),
 m AS (
-  SELECT data_source, x[1] AS k, x[2] AS after_raw
-  FROM s, regexp_matches(s.e, '((?:flightDetails|[Vv]oyage|itinerary|STANDARDISED)[.:][A-Za-z_.]+)(.{0,24})', 'g') x)
-SELECT data_source, k,
-       translate(after_raw, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',
-                            'AAAAAAAAAAAAAAAAAAAAAAAAAAaaaaaaaaaaaaaaaaaaaaaaaaaa9999999999') AS what_follows,
-       count(*) AS n
-FROM m GROUP BY 1, 2, 3 ORDER BY 1, 2, 4 DESC LIMIT 120;
+  SELECT data_source, x[1] AS k,
+         translate(x[2], 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',
+                         'AAAAAAAAAAAAAAAAAAAAAAAAAAaaaaaaaaaaaaaaaaaaaaaaaaaa9999999999') AS shape
+  FROM s, regexp_matches(s.e, '([A-Za-z_.:]*(?:[Ff]light|[Cc]arrier|[Aa]irline|[Oo]perat|[Rr]oute|[Vv]oyage|[Aa]irport|[Pp]ort|[Dd]epart|[Aa]rriv)[A-Za-z_.:]*)(.{0,14})', 'g') x),
+c AS (SELECT data_source, k, shape, count(*) AS n FROM m GROUP BY 1, 2, 3)
+SELECT DISTINCT ON (data_source, k) data_source, k,
+       sum(n) OVER (PARTITION BY data_source, k) AS rows_with_key, shape AS commonest_shape
+FROM c ORDER BY data_source, k, n DESC;
