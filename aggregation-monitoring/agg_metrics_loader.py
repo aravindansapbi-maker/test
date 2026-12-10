@@ -20,7 +20,7 @@ Modes
   selftest   dummy data only, no DB needed
 
 Sources (CDC store, via PSQL_CMD, default the cdc-db alias)
-  mma_ms.airpax_aggregation_keys  bookings, movements, pax, name/DOB/doc, superseded_by
+  mma_ms.airpax_aggregation_keys  bookings, movements, pax, name/DOB/doc, superceded_by
   mma_ms.cdc_movement             movement payload: SOFT-DELETE marker, flight, carrier, ports
   mma_ms.cdc_lookup               POLE ids (postdep only)
 
@@ -47,21 +47,23 @@ import argparse, csv, getpass, hashlib, hmac, io, json, os, re, shutil, subproce
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
-VERSION = 'agg_metrics_loader 1.0'
+VERSION = 'agg_metrics_loader 1.1'
 UTC = timezone.utc
 ID_OK = re.compile(r'^[A-Za-z0-9:=/_.\-]+$')
 
-# candidate key names inside the movement payload; override with --field name=a,b,c
+# key names inside the binary cdc_movement.movement payload (RUNLOG rows). Each value follows its key as
+# <length byte><value>. Checked in order, first valid value wins. Override with --field name=key1,key2
 FIELD_KEYS = {
-    'flight':    ['flightCode', 'flightNumber', 'flightNo', 'flight_no', 'voyageNumber'],
-    'carrier':   ['carrier', 'carrierCode', 'airlineCode', 'operatingCarrier'],
-    'dep_port':  ['departurePort', 'departureLocation', 'portOfDeparture', 'depPort'],
-    'arr_port':  ['arrivalPort', 'arrivalLocation', 'portOfArrival', 'arrPort'],
-    'sched_arr': ['scheduledArrival', 'scheduledArrivalDateTime', 'arrivalDateTime', 'scheduledArrivalTime'],
-    'mode':      ['mode', 'transportMode'],
+    'flight':    ['flightSummary.flightCode', 'travelSegment.flightCode', 'flightDetails.flightId'],
+    'carrier':   ['flightSummary.airlineCode', 'splitPnrData.carrierCode'],
+    'dep_port':  ['flightSummary.flightDepartureAirport', 'departure_iataCode', 'flightDetails.departureAirport'],
+    'arr_port':  ['flightSummary.flightArrivalAirport', 'arrival_iataCode', 'flightDetails.arrivalAirport'],
+    'arr_dt':    ['flightDetails.arrivalDateTime'],
+    'arr_date':  ['flightSummary.flightArrivalDate'],
+    'arr_time':  ['flightSummary.flightArrivalTime'],
 }
-NON_AIRPAX = re.compile(r'eurostar|eurotunnel|rail|roro|ferry|freight|coach', re.I)
-EXCLUDE_CARRIERS = {'9F', 'EUROSTAR', 'EUROTUNNEL'}
+RAIL_PORTS = {'QQS', 'XPG', 'ZYR', 'XQE', 'QQA', 'XHN', 'XRF'}   # Eurostar stations, filtered out with carrier 9F
+EXCLUDE_CARRIERS = {'9F'}
 
 DEP_BUCKETS = [(72, '01 72h+'), (48, '02 48-72h'), (24, '03 24-48h'), (12, '04 12-24h'), (6, '05 6-12h'),
                (4, '06 4-6h'), (2, '07 2-4h'), (0, '08 0-2h'), (-2, '09 Dep 0-2h ago')]
@@ -102,13 +104,30 @@ def norm_flight(value, carrier=None):
     m = re.match(r'^([A-Z0-9]{2})0*(\d{1,4})([A-Z]?)$', v)
     if m and not v.isdigit():
         return '%s%04d%s' % (m.group(1), int(m.group(2)), m.group(3))
-    if v.isdigit() and carrier:
+    if v.isdigit() and carrier and 1 <= len(v) <= 4:
         return '%s%04d' % (str(carrier).upper()[:2], int(v))
-    return v or None
+    return None
+
+ICAO_COUNTRY = {
+    'EG': 'GB', 'EI': 'IE', 'LF': 'FR', 'ED': 'DE', 'ET': 'DE', 'EH': 'NL', 'EB': 'BE', 'EL': 'LU', 'LE': 'ES',
+    'LP': 'PT', 'LI': 'IT', 'LS': 'CH', 'LO': 'AT', 'EK': 'DK', 'EN': 'NO', 'ES': 'SE', 'EF': 'FI', 'BI': 'IS',
+    'EP': 'PL', 'LK': 'CZ', 'LH': 'HU', 'LR': 'RO', 'LB': 'BG', 'LG': 'GR', 'LT': 'TR', 'LC': 'CY', 'LM': 'MT',
+    'LD': 'HR', 'LJ': 'SI', 'LZ': 'SK', 'EY': 'LT', 'EV': 'LV', 'EE': 'EE', 'LY': 'RS', 'LW': 'MK', 'LA': 'AL',
+    'OM': 'AE', 'OT': 'QA', 'OE': 'SA', 'OB': 'BH', 'OK': 'KW', 'OO': 'OM', 'OJ': 'JO', 'LL': 'IL', 'HE': 'EG',
+    'VI': 'IN', 'VA': 'IN', 'VO': 'IN', 'VE': 'IN', 'OP': 'PK', 'VG': 'BD', 'VC': 'LK', 'VT': 'TH', 'WS': 'SG',
+    'WM': 'MY', 'VH': 'HK', 'RJ': 'JP', 'RK': 'KR', 'ZB': 'CN', 'ZS': 'CN', 'ZG': 'CN', 'DN': 'NG', 'DG': 'GH',
+    'HK': 'KE', 'FA': 'ZA', 'GM': 'MA', 'DT': 'TN', 'DA': 'DZ', 'MM': 'MX', 'SB': 'BR', 'SA': 'AR', 'MK': 'JM',
+    'TB': 'BB', 'MD': 'DO', 'MU': 'CU', 'NZ': 'NZ', 'UU': 'RU', 'UK': 'UA',
+}
+ICAO_ONE = {'K': 'US', 'C': 'CA', 'Y': 'AU'}
 
 def country(port):
-    p = re.sub(r'[^A-Za-z]', '', str(port or ''))
-    return p[:2].upper() if len(p) == 5 else 'UNKNOWN'
+    p = re.sub(r'[^A-Za-z]', '', str(port or '')).upper()
+    if len(p) == 5:
+        return p[:2]
+    if len(p) == 4:
+        return ICAO_COUNTRY.get(p[:2]) or ICAO_ONE.get(p[0], 'UNKNOWN')
+    return 'UNKNOWN'
 
 def bare(mid):
     return mid.split('S=', 1)[1] if 'S=' in mid else mid
@@ -169,21 +188,32 @@ class Source:
             cols[r['table_name']][r['column_name']] = r['data_type']
         need = {'airpax_aggregation_keys': ['movement_id', 'booking_movement_id', 'data_source', 'num_of_passengers',
                                             'scheduled_departure_timestamp', 'full_name', 'date_of_birth',
-                                            'document_numbers', 'passenger_ref', 'superseded_by'],
-                'cdc_movement': ['movement_id', 'movement', 'svx_id'],
+                                            'document_numbers', 'passenger_ref'],
+                'cdc_movement': ['movement_id', 'movement', 'svx_id', 'booking_movement_id', 'data_source'],
                 'cdc_lookup': ['movement_id', 'pole_id']}
         missing = ['%s.%s' % (t, c) for t, cs in need.items() for c in cs if c not in cols.get(t, {})]
         mtype = cols.get('cdc_movement', {}).get('movement', 'text')
-        self.payload_expr = "convert_from(c.movement, 'UTF8')" if mtype == 'bytea' else 'c.movement::text'
+        # escape encoding never fails on binary; ASCII text (keys, values, SOFT-DELETE) stays readable
+        self.payload_expr = "encode(c.movement, 'escape')" if mtype == 'bytea' else 'c.movement::text'
+        self.sd_needle = "convert_to('SOFT-DELETE', 'UTF8')" if mtype == 'bytea' else "'SOFT-DELETE'"
         self.doc_is_array = cols.get('airpax_aggregation_keys', {}).get('document_numbers', '') == 'ARRAY'
+        kcols = cols.get('airpax_aggregation_keys', {})
+        self.sup_col = next((c for c in ('superceded_by', 'superseded_by') if c in kcols), None)
+        self.has_sup = bool(self.sup_col)
         return missing, mtype
 
-def field_sql(keys, expr):
+def payload_sql(fields, expr):
+    """json array of [key, length byte + code-like value] for every field key in the payload (checked in python)."""
+    keys = sorted({k for ks in fields.values() for k in ks}, key=len, reverse=True)
     alt = '|'.join(re.escape(k) for k in keys)
-    js = r'"(?:%s)"\s*:\s*"([^"]*)"' % alt
-    xml = r'<(?:%s)>\s*([^<]*?)\s*<' % alt
-    q = lambda s: "'" + s.replace("'", "''") + "'"
-    return 'coalesce(substring(%s from %s), substring(%s from %s))' % (expr, q(js), expr, q(xml))
+    # length byte + something shaped like a date, a code or a flight number; stops short of the next key
+    val = (r"\d{4}-\d\d-\d\d(?:[ T]\d\d:\d\d(?::\d\d)?)?|Non Std Location|[A-Z0-9]{2,3} ?[0-9]{1,4}[A-Z]?"
+           r"|[A-Z]{2,5}|[A-Z0-9]{2,3}|\d\d:?\d\d")
+    pat = "'(%s)(.(?:%s))'" % (alt.replace("'", "''"), val)
+    return ("(SELECT json_agg(json_build_array(r[1], r[2])) FROM regexp_matches(%s, %s, 'g') r)" % (expr, pat))
+
+RUNLOG_JOIN = ("c.data_source IN ('RUNLOGAPIDQ', 'RUNLOGPNR') AND c.booking_movement_id = {b}.booking_movement_id "
+               "AND c.movement_id IN ('APIDQ:S=' || {b}.movement_id, 'PNR:S=' || {b}.movement_id)")
 
 def movement_sql(src, start, end, fields, booking_ids=None):
     """one row per movement: flags only (no names/DOB/docs leave the DB), plus payload-derived flight info."""
@@ -192,8 +222,8 @@ def movement_sql(src, start, end, fields, booking_ids=None):
     where = ("k.scheduled_departure_timestamp >= '%s' AND k.scheduled_departure_timestamp < '%s'" % (ts(start), ts(end)))
     if booking_ids is not None:
         where += ' AND k.booking_movement_id IN (%s)' % in_list(booking_ids)
-    pe = 'x.payload'
-    flds = ',\n           '.join('max(%s) AS %s' % (field_sql(fields[f], pe), f) for f in fields)
+    sup = 'max(k.%s)' % src.sup_col if getattr(src, 'sup_col', None) else 'NULL::text'
+    kv = payload_sql(fields, src.payload_expr)
     return f"""
 WITH m AS (
     SELECT k.movement_id, k.booking_movement_id,
@@ -206,7 +236,7 @@ WITH m AS (
            bool_or(coalesce(k.date_of_birth::text, '') <> '')    AS dob_p,
            bool_or({doc_p})                                      AS doc_p,
            bool_or(coalesce(k.passenger_ref, '') <> '')          AS ref_p,
-           max(k.superseded_by)                        AS superseded_by
+           {sup}                        AS superseded_by
     FROM mma_ms.airpax_aggregation_keys k
     WHERE {where}
     GROUP BY k.movement_id, k.booking_movement_id
@@ -215,10 +245,11 @@ SELECT m.movement_id, m.booking_movement_id, m.has_api, m.has_pnr, m.msgs, m.pax
        m.name_p, m.dob_p, m.doc_p, m.ref_p, m.superseded_by, p.*
 FROM m
 LEFT JOIN LATERAL (
-    SELECT coalesce(bool_or(position('SOFT-DELETE' in x.payload) > 0), false) AS soft_deleted,
-           {flds}
-    FROM (SELECT {src.payload_expr} AS payload FROM mma_ms.cdc_movement c
-          WHERE c.movement_id = ANY (ARRAY[m.movement_id, 'APIDQ:S=' || m.movement_id, 'PNR:S=' || m.movement_id])) x
+    SELECT coalesce(bool_or(position({src.sd_needle} in c.movement) > 0), false) AS soft_deleted,
+           json_agg(q.kv) FILTER (WHERE q.kv IS NOT NULL) AS kv
+    FROM mma_ms.cdc_movement c
+    LEFT JOIN LATERAL (SELECT {kv} AS kv) q ON true
+    WHERE {RUNLOG_JOIN.format(b='m')}
 ) p ON true
 """.replace('%%', '%')
 
@@ -228,9 +259,8 @@ SELECT t.movement_id, t.booking_movement_id, p.soft_deleted
 FROM (SELECT DISTINCT movement_id, booking_movement_id FROM mma_ms.airpax_aggregation_keys
       WHERE movement_id IN ({in_list(ids)})) t
 LEFT JOIN LATERAL (
-    SELECT coalesce(bool_or(position('SOFT-DELETE' in x.payload) > 0), false) AS soft_deleted
-    FROM (SELECT {src.payload_expr} AS payload FROM mma_ms.cdc_movement c
-          WHERE c.movement_id = ANY (ARRAY[t.movement_id, 'APIDQ:S=' || t.movement_id, 'PNR:S=' || t.movement_id])) x
+    SELECT coalesce(bool_or(position({src.sd_needle} in c.movement) > 0), false) AS soft_deleted
+    FROM mma_ms.cdc_movement c WHERE {RUNLOG_JOIN.format(b='t')}
 ) p ON true
 """
 
@@ -243,16 +273,86 @@ def svx_pole_sql(ids):
     forms = []
     for m in ids:
         forms += [m, 'APIDQ:S=' + m, 'PNR:S=' + m]
-    return ("SELECT 'svx' AS kind, movement_id, svx_id AS val FROM mma_ms.cdc_movement WHERE movement_id IN (%s) AND svx_id IS NOT NULL "
+    return ("SELECT 'svx' AS kind, movement_id, svx_id AS val FROM mma_ms.cdc_movement WHERE data_source IN ('APIDQ', 'PNR') AND movement_id IN (%s) AND svx_id IS NOT NULL "
             "UNION ALL SELECT 'pole', movement_id, pole_id FROM mma_ms.cdc_lookup WHERE movement_id IN (%s)"
             % (in_list(forms), in_list(forms)))
 
 # ---------------------------------------------------------------- measures
 
-def build_movements(rows):
+ESC = re.compile(r'\\(\\|[0-7]{3})')
+
+def unescape(snip):
+    """postgres encode(...,'escape') text back to bytes"""
+    out, i = bytearray(), 0
+    while i < len(snip):
+        ch = snip[i]
+        if ch == '\\' and i + 1 < len(snip):
+            if snip[i + 1] == '\\':
+                out.append(92); i += 2; continue
+            if re.match(r'[0-7]{3}', snip[i + 1:i + 4]):
+                out.append(int(snip[i + 1:i + 4], 8)); i += 4; continue
+        o = ord(ch)
+        out.append(o if o < 256 else 63)
+        i += 1
+    return bytes(out)
+
+def length_prefixed(b):
+    """zigzag varint length, then that many bytes; None if it does not fit"""
+    n, shift, i = 0, 0, 0
+    while i < len(b) and i < 3:
+        n |= (b[i] & 0x7F) << shift
+        i += 1
+        if not b[i - 1] & 0x80:
+            break
+        shift += 7
+    n = (n >> 1) ^ -(n & 1)
+    if n <= 0 or i + n > len(b):
+        return None
+    try:
+        return b[i:i + n].decode('ascii')
+    except UnicodeDecodeError:
+        return None
+
+VALID = {
+    'flight':   re.compile(r'^[A-Z0-9]{2,3}\s?[0-9]{1,4}[A-Z]?$'),
+    'carrier':  re.compile(r'^[A-Z0-9]{2,3}$'),
+    'dep_port': re.compile(r'^([A-Z]{3,5}|Non Std Location)$'),
+    'arr_port': re.compile(r'^([A-Z]{3,5}|Non Std Location)$'),
+    'arr_dt':   re.compile(r'^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(:\d\d)?$'),
+    'arr_date': re.compile(r'^\d{4}-\d\d-\d\d$'),
+    'arr_time': re.compile(r'^\d\d:?\d\d$'),
+}
+
+def decode_fields(kv_json, fields):
+    """kv_json: json list (per runlog row) of [key, snippet] pairs. returns allow-listed values only."""
+    pairs = []
+    try:
+        for row in json.loads(kv_json) if kv_json else []:
+            pairs += row or []
+    except (ValueError, TypeError):
+        return {}
+    found = defaultdict(list)
+    for k, snip in pairs:
+        v = length_prefixed(unescape(snip))
+        if v is not None:
+            found[k].append(v.strip())
+    out = {}
+    for f, keys in fields.items():
+        rx = VALID.get(f)
+        for k in keys:
+            vals = [v for v in found.get(k, []) if rx is None or rx.match(v)]
+            if vals:
+                out[f] = Counter(vals).most_common(1)[0][0]
+                break
+    return out
+
+def build_movements(rows, fields=None):
     mv = {}
     for r in rows:
         mid = r['movement_id']
+        d = decode_fields(r.get('kv'), fields or FIELD_KEYS)
+        arr = d.get('arr_dt') or (d['arr_date'] + ' ' + d.get('arr_time', '0000').replace(':', '')[:2] + ':' +
+                                  d.get('arr_time', '0000').replace(':', '')[2:] if d.get('arr_date') else None)
         mv[mid] = {
             'mid': mid, 'bid': r['booking_movement_id'],
             'api': truthy(r['has_api']), 'pnr': truthy(r['has_pnr']), 'msgs': int(r['msgs'] or 0),
@@ -261,13 +361,18 @@ def build_movements(rows):
             'name': truthy(r['name_p']), 'dob': truthy(r['dob_p']), 'doc': truthy(r['doc_p']), 'ref': truthy(r['ref_p']),
             'sup': bare(r['superseded_by']) if r.get('superseded_by') else None,
             'sd': truthy(r.get('soft_deleted')),
-            'flight': r.get('flight'), 'carrier': r.get('carrier'), 'dep_port': r.get('dep_port'),
-            'arr_port': r.get('arr_port'), 'sched_arr': r.get('sched_arr'), 'mode': r.get('mode'),
+            'flight': d.get('flight'), 'carrier': d.get('carrier'), 'dep_port': d.get('dep_port'),
+            'arr_port': d.get('arr_port'), 'sched_arr': arr, 'mode': None,
         }
     return mv
 
 def source_of(m):
     return 'API+PNR' if m['api'] and m['pnr'] else ('PNR' if m['pnr'] else 'API')
+
+def iata_first(values):
+    vals = [v for v in values if v]
+    iata = [v for v in vals if len(v) == 3]
+    return iata or vals
 
 def common(values):
     vals = [v for v in values if v]
@@ -311,13 +416,14 @@ def classify_bookings(mv, targets):
             into_sd += m['into_sd']
             into_other += m['into_other']
         flight = common(norm_flight(m['flight'], m['carrier']) for m in ms)
-        carrier = common((m['carrier'] or '').upper()[:3] for m in ms) or (flight[:2] if flight else None)
+        carrier = common(m['carrier'] for m in ms) or (flight[:2] if flight else None)
         out[bid] = {
             'bid': bid, 'movements': ms, 'live': live, 'sd': sd, 'pax': pax, 'class': cls, 'under_type': ut,
             'src': src, 'into_sd': into_sd, 'into_other': into_other,
             'sched_dep': min((m['sched_dep'] for m in ms if m['sched_dep']), default=None),
             'flight': flight or 'UNKNOWN', 'carrier': carrier or 'UNKNOWN',
-            'dep_port': common(m['dep_port'] for m in ms), 'arr_port': common(m['arr_port'] for m in ms),
+            'dep_port': common(iata_first(m['dep_port'] for m in ms)), 'arr_port': common(iata_first(m['arr_port'] for m in ms)),
+            'dep_ports': [m['dep_port'] for m in ms if m['dep_port']],
             'sched_arr': parse_ts(common(m['sched_arr'] for m in ms)), 'mode': common(m['mode'] for m in ms),
         }
     return out
@@ -325,7 +431,7 @@ def classify_bookings(mv, targets):
 def is_airpax(b):
     if b['carrier'] in EXCLUDE_CARRIERS:
         return False
-    if b['mode'] and NON_AIRPAX.search(b['mode']):
+    if (b['dep_port'] or '') in RAIL_PORTS or (b['arr_port'] or '') in RAIL_PORTS:
         return False
     return True
 
@@ -354,9 +460,24 @@ def counts(bookings):
     return {k: c[k] for k in COUNT_COLS}
 
 def group_flights(bookings):
+    """flight = flight number + scheduled departure. a booking with no readable flight number joins the known flight
+    with the same scheduled departure and arrival port (or the only known flight at that time)."""
+    known = defaultdict(set)
+    for b in bookings.values():
+        if b['sched_dep'] and b['flight'] != 'UNKNOWN':
+            known[(b['sched_dep'], b['arr_port'])].add(b['flight'])
+            known[(b['sched_dep'], None)].add(b['flight'])
     fl = defaultdict(list)
     for b in bookings.values():
-        if not b['sched_dep'] or not is_airpax(b):
+        if not b['sched_dep']:
+            continue
+        if b['flight'] == 'UNKNOWN':
+            cand = known.get((b['sched_dep'], b['arr_port'])) or known.get((b['sched_dep'], None)) or set()
+            if len(cand) == 1:
+                b['flight'] = next(iter(cand))
+                if b['carrier'] == 'UNKNOWN':
+                    b['carrier'] = b['flight'][:2]
+        if not is_airpax(b):
             continue
         fl[(b['flight'], b['sched_dep'])].append(b)
     return fl
@@ -369,7 +490,8 @@ def flight_row(run_id, snap, key, bs):
            'sched_dep_utc': ts(dep), 'hrs_to_dep': hrs, 'dep_bucket': bucket(hrs)}
     row.update(counts(bs))
     arr = common(b['sched_arr'] for b in bs)
-    return row, (country(row['dep_port']), row['carrier'], row['dep_bucket'],
+    ctry = common(c for b in bs for c in map(country, b['dep_ports']) if c != 'UNKNOWN') or 'UNKNOWN'
+    return row, (ctry, row['carrier'], row['dep_bucket'],
                  bucket(round((arr - snap).total_seconds() / 3600.0, 1), dep=False) if arr else 'UNKNOWN')
 
 # ---------------------------------------------------------------- pairs (postdep)
@@ -560,7 +682,7 @@ def run_hourly(a, src, metrics, salt_ok):
         t2 = min(t + timedelta(hours=a.slice_hours), end)
         rows = src.query(movement_sql(src, t, t2, a.fields))
         rows_read += len(rows)
-        mv = build_movements(rows)
+        mv = build_movements(rows, a.fields)
         bks = classify_bookings(mv, resolve_targets(src, mv))
         bookings_read += len(bks)
         for key, bs in group_flights(bks).items():
@@ -611,7 +733,7 @@ def run_postdep(a, src, metrics, salt_ok, hasher):
     start, end = snap - timedelta(minutes=a.from_mins), snap - timedelta(minutes=a.to_mins)
     log('postdep %s %s, flights departed %s -> %s' % (a.env, ts(snap), ts(start), ts(end)))
     rows = src.query(movement_sql(src, start, end, a.fields))
-    mv = build_movements(rows)
+    mv = build_movements(rows, a.fields)
     bks = classify_bookings(mv, resolve_targets(src, mv))
     flights = group_flights(bks)
     if a.flight:
@@ -758,59 +880,60 @@ def run_check(src, metrics):
     if missing:
         log('MISSING columns in the CDC store: %s' % ', '.join(missing))
     else:
-        log('CDC store: all columns found (incl. superseded_by)')
+        log('CDC store: all needed columns found')
+    if not src.has_sup:
+        log('NOTE: no superseded_by column - merged-into-soft-deleted / other-booking counts will be 0')
     out = metrics.run("SELECT current_user || ' sees ' || count(*) || ' tables: ' || coalesce(string_agg(table_name, ',' ORDER BY table_name), 'none') "
                       "FROM information_schema.tables WHERE table_schema = 'agg_monitor';")
     log('metrics DB: %s' % out.strip())
     return 1 if missing else 0
 
+def mask(v):
+    return re.sub(r'[a-z]', 'a', re.sub(r'[A-Z]', 'A', re.sub(r'[0-9]', '9', v)))
+
 def run_inspect(src, a):
-    end = datetime.now(UTC)
-    rows = src.query("SELECT %s AS payload FROM mma_ms.cdc_movement c WHERE c.movement_id IN "
-                     "(SELECT x FROM (SELECT 'APIDQ:S=' || movement_id AS x FROM mma_ms.airpax_aggregation_keys "
-                     " WHERE scheduled_departure_timestamp >= '%s' LIMIT 20) a "
-                     " UNION ALL SELECT x FROM (SELECT movement_id AS x FROM mma_ms.airpax_aggregation_keys "
-                     " WHERE scheduled_departure_timestamp >= '%s' LIMIT 20) b) LIMIT 1"
-                     % (src.payload_expr, ts(end - timedelta(days=2)), ts(end - timedelta(days=2))))
-    if not rows:
-        print('no payload found for recent movements')
-        return 1
-    text = rows[0]['payload'] or ''
-    print('payload length %d chars, starts with %r' % (len(text), re.sub(r'[A-Za-z]', 'a', re.sub(r'\d', '9', text[:1]))))
-    try:
-        doc = json.loads(text[text.index('{'):] if '{' in text else text)
-    except Exception:
-        print('not JSON. shape of the first 300 chars (letters->a, digits->9):')
-        print(re.sub(r'[A-Za-z]', 'a', re.sub(r'\d', '9', text[:300])))
-        print('XML-looking tags:', sorted(set(re.findall(r'<([A-Za-z][\w:.-]*)', text)))[:80])
-        return 0
-    def walk(o, path=''):
-        if isinstance(o, dict):
-            for k, v in o.items():
-                walk(v, path + '.' + k if path else k)
-        elif isinstance(o, list):
-            if o:
-                walk(o[0], path + '[]')
-            else:
-                print('%-60s list(0)' % path)
-        else:
-            print('%-60s %s(%d)' % (path, type(o).__name__, len(str(o))))
-    walk(doc)
-    print('\nSOFT-DELETE marker present:', 'SOFT-DELETE' in text)
-    print('fields this script looks for (override with --field name=key1,key2):')
+    """for a sample of RUNLOG payloads: how often each field is found, and its masked shape. no values."""
+    kv = payload_sql(a.fields, src.payload_expr)
+    for ds in ('RUNLOGAPIDQ', 'RUNLOGPNR'):
+        rows = src.query("SELECT json_build_array({kv}) AS kv, position({sd} in c.movement) > 0 AS sd "
+                         "FROM mma_ms.cdc_movement c WHERE c.data_source = '{ds}' AND c.movement IS NOT NULL LIMIT {n}"
+                         .format(kv=kv, sd=src.sd_needle, ds=ds, n=a.sample))
+        print('\n%s: %d payloads sampled, %d with SOFT-DELETE' % (ds, len(rows), sum(truthy(r['sd']) for r in rows)))
+        if not rows:
+            continue
+        hits, shapes = Counter(), defaultdict(Counter)
+        for r in rows:
+            d = decode_fields(r['kv'], a.fields)
+            for f, v in d.items():
+                hits[f] += 1
+                shapes[f][mask(v)] += 1
+        for f in a.fields:
+            top = ', '.join('%s x%d' % (k, n) for k, n in shapes[f].most_common(3))
+            print('  %-9s found in %3d%%   %s' % (f, round(100.0 * hits[f] / len(rows)), top))
+    print('\nkeys used (override with --field name=key1,key2):')
     for f, ks in a.fields.items():
-        print('  %-10s %s' % (f, ', '.join(ks)))
+        print('  %-9s %s' % (f, ', '.join(ks)))
     return 0
 
 # ---------------------------------------------------------------- selftest
 
 def selftest():
+    def kvjson(vals):
+        def esc(b):
+            return ''.join('\\\\' if c == 92 else ('\\%03o' % c if c > 126 else chr(c)) for c in b)
+        pairs = []
+        for k, v in vals.items():
+            vb = v.encode()
+            pairs.append([k, esc(bytes([len(vb) * 2]) + vb + b'\x02' + 'commonAPIPlus'.encode())[:24]])
+        return json.dumps([pairs, [['flightSummary.flightCode', '\x0cjunk']]])
     def m(mid, bid, api, pnr, pax, sd=False, sup=None, flight='EK0001', dob=True):
         return {'movement_id': mid, 'booking_movement_id': bid, 'has_api': 't' if api else 'f', 'has_pnr': 't' if pnr else 'f',
                 'msgs': '1', 'pax': str(pax) if pax is not None else '', 'sched_dep': '2026-12-09 08:00:00+00',
                 'name_p': 't', 'dob_p': 't' if dob else 'f', 'doc_p': 't', 'ref_p': 't', 'superseded_by': sup or '',
-                'soft_deleted': 't' if sd else 'f', 'flight': flight, 'carrier': flight[:2], 'dep_port': 'aedxb',
-                'arr_port': 'gblhr', 'sched_arr': '2026-12-09 15:30:00', 'mode': 'Air'}
+                'soft_deleted': 't' if sd else 'f',
+                'kv': kvjson({'flightSummary.flightCode': flight, 'flightDetails.departureAirport': 'OMDB',
+                              'arrival_iataCode': 'LHR', 'flightDetails.arrivalDateTime': '2026-12-09 15:30:00',
+                              'flightDetails.flightId': '_JUNKID'})}
     rows = [
         m('m1', 'b1', 1, 1, 1),                                       # perfect, merged
         m('m2', 'b2', 1, 0, 1), m('m3', 'b2', 0, 1, 1),               # API/PNR split
@@ -833,7 +956,12 @@ def selftest():
     fr, skey = flight_row(1, parse_ts('2026-12-09 07:00:00+00'), list(fl)[0], list(fl.values())[0])
     assert fr['bookings'] == 7 and fr['assessable'] == 5 and fr['perfect'] + fr['under'] + fr['over'] == fr['assessable']
     assert fr['soft_deleted_movements'] == 2 and fr['merged_into_soft_deleted'] == 1 and fr['dep_bucket'] == '08 0-2h'
-    assert skey == ('AE', 'EK', '08 0-2h', '05 6-12h'.replace('Dep', 'Arr')), skey
+    assert skey == ('AE', 'EK', '08 0-2h', '05 6-12h'), skey
+    assert fr['dep_port'] == 'OMDB' and fr['arr_port'] == 'LHR', fr
+    b9 = dict(bks['b1'], bid='b9', flight='UNKNOWN', carrier='UNKNOWN')
+    assert list(group_flights({'b1': bks['b1'], 'b9': b9})) == [('EK0001', bks['b1']['sched_dep'])] and b9['carrier'] == 'EK'
+    assert length_prefixed(unescape('\\014AB1234xyz')) == 'AB1234' and length_prefixed(b'\x40AB') is None
+    assert decode_fields(json.dumps([[['flightDetails.flightId', '\x10_ABCDEFG..']]]), FIELD_KEYS) == {}
     ident = defaultdict(lambda: {'names': set(), 'dobs': set(), 'docs': set(), 'refs': set()})
     ident['m2'] = {'names': {'JUDE LARKIN'}, 'dobs': {'1990-02-02'}, 'docs': {'P2'}, 'refs': set()}
     ident['m3'] = {'names': {'LARKIN JUDE'}, 'dobs': {'1990-02-02'}, 'docs': set(), 'refs': set()}
@@ -842,9 +970,10 @@ def selftest():
     H = Hasher('s')
     assert H('b1', 'B') == H('b1', 'B') != Hasher('t')('b1', 'B') and H('b1', 'B').startswith('B')
     assert norm_flight('EK001') == 'EK0001' and bucket(-3) == '10 Dep 2h+ ago' and country('gblhr') == 'GB'
-    sql = movement_sql(type('S', (), {'payload_expr': "convert_from(c.movement, 'UTF8')", 'doc_is_array': True})(),
+    sql = movement_sql(type('S', (), {'payload_expr': "encode(c.movement, 'escape')", 'doc_is_array': True,
+                                      'sd_needle': "convert_to('SOFT-DELETE', 'UTF8')", 'sup_col': 'superceded_by'})(),
                        parse_ts('2026-12-09 00:00:00+00'), parse_ts('2026-12-09 06:00:00+00'), FIELD_KEYS)
-    assert 'full_name, \'\') <> \'\'' in sql and 'SOFT-DELETE' in sql
+    assert 'full_name, \'\') <> \'\'' in sql and 'SOFT-DELETE' in sql and 'superceded_by' in sql and 'RUNLOGPNR' in sql
     print('selftest OK')
     return 0
 
@@ -869,6 +998,7 @@ def main():
     ap.add_argument('--detail-days', type=int, default=90)
     ap.add_argument('--hourly-flight-days', type=int, default=30)
     ap.add_argument('--metrics-host')
+    ap.add_argument('--sample', type=int, default=200, help='inspect: payloads per source')
     a = ap.parse_args()
     a.started = datetime.now(UTC)
     a.snapshot = parse_ts(a.snapshot) if a.snapshot else None
