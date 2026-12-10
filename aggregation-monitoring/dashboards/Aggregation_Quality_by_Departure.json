@@ -164,7 +164,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT s.*, r.run_type, true AS is_latest\nFROM agg_monitor.summary_snapshot s\nJOIN agg_monitor.run_log r ON r.run_id = s.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND r.run_type = 'hourly' AND r.snapshot_utc = (SELECT max(snapshot_utc) FROM agg_monitor.run_log WHERE run_type = 'hourly' AND status = 'OK' AND env = '${env}')\n  AND s.carrier ~ '^${carrier}$' AND s.dep_country ~ '^${country}$' AND s.dep_bucket ~ '^${bucket}'\nORDER BY s.snapshot_utc"
+     "rawSql": "SELECT s.*, r.run_type, true AS is_latest\nFROM agg_monitor.summary_snapshot s\nJOIN agg_monitor.run_log r ON r.run_id = s.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND r.run_type = 'hourly' AND r.snapshot_utc = (SELECT max(snapshot_utc) FROM agg_monitor.run_log WHERE run_type = 'hourly' AND status = 'OK' AND env = '${env}')\n  AND s.carrier ~ '^${carrier:raw}$' AND s.dep_country ~ '^${country:raw}$' AND s.dep_bucket ~ '^${bucket:raw}'\nORDER BY s.snapshot_utc"
     }
    ],
    "description": "Totals for the latest hourly run",
@@ -1530,7 +1530,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT s.*, r.run_type, true AS is_latest\nFROM agg_monitor.summary_snapshot s\nJOIN agg_monitor.run_log r ON r.run_id = s.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND r.run_type = 'hourly' AND $__timeFilter(r.snapshot_utc)\n  AND s.carrier ~ '^${carrier}$' AND s.dep_country ~ '^${country}$' AND s.dep_bucket ~ '^${bucket}'\nORDER BY s.snapshot_utc"
+     "rawSql": "SELECT s.*, r.run_type, true AS is_latest\nFROM agg_monitor.summary_snapshot s\nJOIN agg_monitor.run_log r ON r.run_id = s.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND r.run_type = 'hourly' AND $__timeFilter(r.snapshot_utc)\n  AND s.carrier ~ '^${carrier:raw}$' AND s.dep_country ~ '^${country:raw}$' AND s.dep_bucket ~ '^${bucket:raw}'\nORDER BY s.snapshot_utc"
     }
    ],
    "transformations": [
