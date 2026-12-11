@@ -1,0 +1,2090 @@
+{
+ "__inputs": [
+  {
+   "name": "DS_AGG_MONITOR",
+   "label": "Aggregation metrics (Postgres)",
+   "description": "mmametricsdb as agg_reader",
+   "type": "datasource",
+   "pluginId": "grafana-postgresql-datasource",
+   "pluginName": "PostgreSQL"
+  }
+ ],
+ "__requires": [
+  {
+   "type": "datasource",
+   "id": "grafana-postgresql-datasource",
+   "name": "PostgreSQL",
+   "version": "1.0.0"
+  }
+ ],
+ "title": "Aggregation Flight Report",
+ "uid": "agg-flight-report-pg",
+ "tags": [
+  "aggregation"
+ ],
+ "timezone": "utc",
+ "schemaVersion": 39,
+ "version": 1,
+ "editable": true,
+ "graphTooltip": 1,
+ "time": {
+  "from": "now-24h",
+  "to": "now"
+ },
+ "refresh": "15m",
+ "templating": {
+  "list": [
+   {
+    "name": "env",
+    "label": "Environment",
+    "type": "query",
+    "datasource": {
+     "type": "grafana-postgresql-datasource",
+     "uid": "${DS_AGG_MONITOR}"
+    },
+    "query": "SELECT DISTINCT env FROM agg_monitor.run_log ORDER BY 1",
+    "definition": "SELECT DISTINCT env FROM agg_monitor.run_log ORDER BY 1",
+    "refresh": 2,
+    "sort": 1,
+    "hide": 0,
+    "description": "Which environment the runs came from",
+    "multi": false,
+    "includeAll": false,
+    "current": {},
+    "options": [],
+    "regex": ""
+   },
+   {
+    "name": "flight",
+    "label": "Flight",
+    "type": "query",
+    "datasource": {
+     "type": "grafana-postgresql-datasource",
+     "uid": "${DS_AGG_MONITOR}"
+    },
+    "query": "SELECT DISTINCT f.flight_no FROM agg_monitor.flight_snapshot f JOIN agg_monitor.run_log r USING (run_id) WHERE r.run_type = 'post_departure' AND r.status = 'OK' AND r.env = '${env}' ORDER BY 1",
+    "definition": "SELECT DISTINCT f.flight_no FROM agg_monitor.flight_snapshot f JOIN agg_monitor.run_log r USING (run_id) WHERE r.run_type = 'post_departure' AND r.status = 'OK' AND r.env = '${env}' ORDER BY 1",
+    "refresh": 2,
+    "sort": 1,
+    "hide": 0,
+    "description": "Flights with a post-departure run",
+    "multi": false,
+    "includeAll": false,
+    "current": {},
+    "options": [],
+    "regex": ""
+   },
+   {
+    "name": "dep",
+    "label": "Departure (UTC)",
+    "type": "query",
+    "datasource": {
+     "type": "grafana-postgresql-datasource",
+     "uid": "${DS_AGG_MONITOR}"
+    },
+    "query": "SELECT DISTINCT to_char(f.sched_dep_utc AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') || '+00' AS __value, to_char(f.sched_dep_utc AT TIME ZONE 'UTC', 'DD Mon HH24:MI') AS __text, f.sched_dep_utc FROM agg_monitor.flight_snapshot f JOIN agg_monitor.run_log r USING (run_id) WHERE r.run_type = 'post_departure' AND r.status = 'OK' AND r.env = '${env}' AND f.flight_no = '${flight}' ORDER BY f.sched_dep_utc DESC",
+    "definition": "SELECT DISTINCT to_char(f.sched_dep_utc AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') || '+00' AS __value, to_char(f.sched_dep_utc AT TIME ZONE 'UTC', 'DD Mon HH24:MI') AS __text, f.sched_dep_utc FROM agg_monitor.flight_snapshot f JOIN agg_monitor.run_log r USING (run_id) WHERE r.run_type = 'post_departure' AND r.status = 'OK' AND r.env = '${env}' AND f.flight_no = '${flight}' ORDER BY f.sched_dep_utc DESC",
+    "refresh": 2,
+    "sort": 0,
+    "hide": 0,
+    "description": "Which departure of this flight",
+    "multi": false,
+    "includeAll": false,
+    "current": {},
+    "options": [],
+    "regex": ""
+   },
+   {
+    "name": "booking",
+    "label": "Booking (starts with)",
+    "type": "textbox",
+    "query": "",
+    "current": {
+     "text": "",
+     "value": ""
+    },
+    "hide": 0,
+    "description": "Start of a booking hash, e.g. B3f2. Leave empty for all bookings"
+   }
+  ]
+ },
+ "links": [
+  {
+   "title": "Aggregation Drill-Down",
+   "type": "dashboards",
+   "tags": [
+    "aggregation"
+   ],
+   "asDropdown": false,
+   "includeVars": false,
+   "keepTime": true
+  }
+ ],
+ "panels": [
+  {
+   "id": 1,
+   "type": "text",
+   "title": "About this report",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 4
+   },
+   "targets": [],
+   "options": {
+    "mode": "markdown",
+    "content": "**Single-flight aggregation report** (Rob's EK0001 idea). Pick a flight at the top. Tiles and tables are from the run about 15 minutes after departure; the two charts show every hourly run before it.  \n - made up, for layout only. Booking and movement ids are hashes. Soft-deleted movements are left out of the counts and shown separately.  \nType the start of a booking hash in **Booking** (or click a funnel on any column) to drill into one booking."
+   }
+  },
+  {
+   "id": 2,
+   "type": "stat",
+   "title": "Bookings",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT f.*, r.run_type,\n       to_char(f.snapshot_utc AT TIME ZONE 'UTC', 'DD/MM HH24:MI') || ' (' ||\n         CASE WHEN f.hrs_to_dep > 0 THEN 'T-' || f.hrs_to_dep || 'h'\n              WHEN f.hrs_to_dep < 0 THEN 'T+' || round(-f.hrs_to_dep * 60) || 'm' ELSE 'T0' END || ')' AS snapshot_label,\n       round(100.0 * f.perfect / nullif(f.assessable, 0), 1) AS perfect_pct,\n       round(100.0 * f.under / nullif(f.assessable, 0), 1) AS under_pct,\n       round(100.0 * f.over / nullif(f.assessable, 0), 1) AS over_pct,\n       round(100.0 * f.merged_movements / nullif(f.api_only_movements + f.pnr_only_movements + f.merged_movements, 0), 1) AS matched_pct\nFROM agg_monitor.flight_snapshot f\nJOIN agg_monitor.run_log r ON r.run_id = f.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND f.flight_no = '${flight}' AND f.sched_dep_utc = '${dep}' AND r.run_type = 'post_departure' AND r.run_id = (SELECT max(run_id) FROM agg_monitor.run_log rr JOIN agg_monitor.flight_snapshot ff USING (run_id) WHERE rr.run_type = 'post_departure' AND rr.status = 'OK' AND rr.env = '${env}' AND ff.flight_no = '${flight}' AND ff.sched_dep_utc = '${dep}')\nORDER BY f.flight_no, f.snapshot_utc"
+    }
+   ],
+   "description": "Bookings on the flight, including no-pax and empty ones",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     },
+     "unit": "none",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "/^bookings$/",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "center"
+   }
+  },
+  {
+   "id": 3,
+   "type": "stat",
+   "title": "Assessable",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 4,
+    "y": 4,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT f.*, r.run_type,\n       to_char(f.snapshot_utc AT TIME ZONE 'UTC', 'DD/MM HH24:MI') || ' (' ||\n         CASE WHEN f.hrs_to_dep > 0 THEN 'T-' || f.hrs_to_dep || 'h'\n              WHEN f.hrs_to_dep < 0 THEN 'T+' || round(-f.hrs_to_dep * 60) || 'm' ELSE 'T0' END || ')' AS snapshot_label,\n       round(100.0 * f.perfect / nullif(f.assessable, 0), 1) AS perfect_pct,\n       round(100.0 * f.under / nullif(f.assessable, 0), 1) AS under_pct,\n       round(100.0 * f.over / nullif(f.assessable, 0), 1) AS over_pct,\n       round(100.0 * f.merged_movements / nullif(f.api_only_movements + f.pnr_only_movements + f.merged_movements, 0), 1) AS matched_pct\nFROM agg_monitor.flight_snapshot f\nJOIN agg_monitor.run_log r ON r.run_id = f.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND f.flight_no = '${flight}' AND f.sched_dep_utc = '${dep}' AND r.run_type = 'post_departure' AND r.run_id = (SELECT max(run_id) FROM agg_monitor.run_log rr JOIN agg_monitor.flight_snapshot ff USING (run_id) WHERE rr.run_type = 'post_departure' AND rr.status = 'OK' AND rr.env = '${env}' AND ff.flight_no = '${flight}' AND ff.sched_dep_utc = '${dep}')\nORDER BY f.flight_no, f.snapshot_utc"
+    }
+   ],
+   "description": "Bookings with a passenger count, so they can be scored",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     },
+     "unit": "none",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "/^assessable$/",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "center"
+   }
+  },
+  {
+   "id": 4,
+   "type": "stat",
+   "title": "Perfect",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 4,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT f.*, r.run_type,\n       to_char(f.snapshot_utc AT TIME ZONE 'UTC', 'DD/MM HH24:MI') || ' (' ||\n         CASE WHEN f.hrs_to_dep > 0 THEN 'T-' || f.hrs_to_dep || 'h'\n              WHEN f.hrs_to_dep < 0 THEN 'T+' || round(-f.hrs_to_dep * 60) || 'm' ELSE 'T0' END || ')' AS snapshot_label,\n       round(100.0 * f.perfect / nullif(f.assessable, 0), 1) AS perfect_pct,\n       round(100.0 * f.under / nullif(f.assessable, 0), 1) AS under_pct,\n       round(100.0 * f.over / nullif(f.assessable, 0), 1) AS over_pct,\n       round(100.0 * f.merged_movements / nullif(f.api_only_movements + f.pnr_only_movements + f.merged_movements, 0), 1) AS matched_pct\nFROM agg_monitor.flight_snapshot f\nJOIN agg_monitor.run_log r ON r.run_id = f.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND f.flight_no = '${flight}' AND f.sched_dep_utc = '${dep}' AND r.run_type = 'post_departure' AND r.run_id = (SELECT max(run_id) FROM agg_monitor.run_log rr JOIN agg_monitor.flight_snapshot ff USING (run_id) WHERE rr.run_type = 'post_departure' AND rr.status = 'OK' AND rr.env = '${env}' AND ff.flight_no = '${flight}' AND ff.sched_dep_utc = '${dep}')\nORDER BY f.flight_no, f.snapshot_utc"
+    }
+   ],
+   "description": "Live movements = passenger count",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "green"
+     },
+     "unit": "none",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "/^perfect$/",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "center"
+   }
+  },
+  {
+   "id": 5,
+   "type": "stat",
+   "title": "Under-aggregated",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 4,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT f.*, r.run_type,\n       to_char(f.snapshot_utc AT TIME ZONE 'UTC', 'DD/MM HH24:MI') || ' (' ||\n         CASE WHEN f.hrs_to_dep > 0 THEN 'T-' || f.hrs_to_dep || 'h'\n              WHEN f.hrs_to_dep < 0 THEN 'T+' || round(-f.hrs_to_dep * 60) || 'm' ELSE 'T0' END || ')' AS snapshot_label,\n       round(100.0 * f.perfect / nullif(f.assessable, 0), 1) AS perfect_pct,\n       round(100.0 * f.under / nullif(f.assessable, 0), 1) AS under_pct,\n       round(100.0 * f.over / nullif(f.assessable, 0), 1) AS over_pct,\n       round(100.0 * f.merged_movements / nullif(f.api_only_movements + f.pnr_only_movements + f.merged_movements, 0), 1) AS matched_pct\nFROM agg_monitor.flight_snapshot f\nJOIN agg_monitor.run_log r ON r.run_id = f.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND f.flight_no = '${flight}' AND f.sched_dep_utc = '${dep}' AND r.run_type = 'post_departure' AND r.run_id = (SELECT max(run_id) FROM agg_monitor.run_log rr JOIN agg_monitor.flight_snapshot ff USING (run_id) WHERE rr.run_type = 'post_departure' AND rr.status = 'OK' AND rr.env = '${env}' AND ff.flight_no = '${flight}' AND ff.sched_dep_utc = '${dep}')\nORDER BY f.flight_no, f.snapshot_utc"
+    }
+   ],
+   "description": "More live movements than passengers",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "orange"
+     },
+     "unit": "none",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "/^under$/",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "center"
+   }
+  },
+  {
+   "id": 6,
+   "type": "stat",
+   "title": "Over-aggregated",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 4,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT f.*, r.run_type,\n       to_char(f.snapshot_utc AT TIME ZONE 'UTC', 'DD/MM HH24:MI') || ' (' ||\n         CASE WHEN f.hrs_to_dep > 0 THEN 'T-' || f.hrs_to_dep || 'h'\n              WHEN f.hrs_to_dep < 0 THEN 'T+' || round(-f.hrs_to_dep * 60) || 'm' ELSE 'T0' END || ')' AS snapshot_label,\n       round(100.0 * f.perfect / nullif(f.assessable, 0), 1) AS perfect_pct,\n       round(100.0 * f.under / nullif(f.assessable, 0), 1) AS under_pct,\n       round(100.0 * f.over / nullif(f.assessable, 0), 1) AS over_pct,\n       round(100.0 * f.merged_movements / nullif(f.api_only_movements + f.pnr_only_movements + f.merged_movements, 0), 1) AS matched_pct\nFROM agg_monitor.flight_snapshot f\nJOIN agg_monitor.run_log r ON r.run_id = f.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND f.flight_no = '${flight}' AND f.sched_dep_utc = '${dep}' AND r.run_type = 'post_departure' AND r.run_id = (SELECT max(run_id) FROM agg_monitor.run_log rr JOIN agg_monitor.flight_snapshot ff USING (run_id) WHERE rr.run_type = 'post_departure' AND rr.status = 'OK' AND rr.env = '${env}' AND ff.flight_no = '${flight}' AND ff.sched_dep_utc = '${dep}')\nORDER BY f.flight_no, f.snapshot_utc"
+    }
+   ],
+   "description": "Fewer live movements than passengers (can also be a missing passenger)",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "red"
+     },
+     "unit": "none",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "/^over$/",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "center"
+   }
+  },
+  {
+   "id": 7,
+   "type": "stat",
+   "title": "No pax count",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 20,
+    "y": 4,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT f.*, r.run_type,\n       to_char(f.snapshot_utc AT TIME ZONE 'UTC', 'DD/MM HH24:MI') || ' (' ||\n         CASE WHEN f.hrs_to_dep > 0 THEN 'T-' || f.hrs_to_dep || 'h'\n              WHEN f.hrs_to_dep < 0 THEN 'T+' || round(-f.hrs_to_dep * 60) || 'm' ELSE 'T0' END || ')' AS snapshot_label,\n       round(100.0 * f.perfect / nullif(f.assessable, 0), 1) AS perfect_pct,\n       round(100.0 * f.under / nullif(f.assessable, 0), 1) AS under_pct,\n       round(100.0 * f.over / nullif(f.assessable, 0), 1) AS over_pct,\n       round(100.0 * f.merged_movements / nullif(f.api_only_movements + f.pnr_only_movements + f.merged_movements, 0), 1) AS matched_pct\nFROM agg_monitor.flight_snapshot f\nJOIN agg_monitor.run_log r ON r.run_id = f.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND f.flight_no = '${flight}' AND f.sched_dep_utc = '${dep}' AND r.run_type = 'post_departure' AND r.run_id = (SELECT max(run_id) FROM agg_monitor.run_log rr JOIN agg_monitor.flight_snapshot ff USING (run_id) WHERE rr.run_type = 'post_departure' AND rr.status = 'OK' AND rr.env = '${env}' AND ff.flight_no = '${flight}' AND ff.sched_dep_utc = '${dep}')\nORDER BY f.flight_no, f.snapshot_utc"
+    }
+   ],
+   "description": "Cannot be scored",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "purple"
+     },
+     "unit": "none",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "/^no_pax$/",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "center"
+   }
+  },
+  {
+   "id": 8,
+   "type": "stat",
+   "title": "API-only movements",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 8,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT f.*, r.run_type,\n       to_char(f.snapshot_utc AT TIME ZONE 'UTC', 'DD/MM HH24:MI') || ' (' ||\n         CASE WHEN f.hrs_to_dep > 0 THEN 'T-' || f.hrs_to_dep || 'h'\n              WHEN f.hrs_to_dep < 0 THEN 'T+' || round(-f.hrs_to_dep * 60) || 'm' ELSE 'T0' END || ')' AS snapshot_label,\n       round(100.0 * f.perfect / nullif(f.assessable, 0), 1) AS perfect_pct,\n       round(100.0 * f.under / nullif(f.assessable, 0), 1) AS under_pct,\n       round(100.0 * f.over / nullif(f.assessable, 0), 1) AS over_pct,\n       round(100.0 * f.merged_movements / nullif(f.api_only_movements + f.pnr_only_movements + f.merged_movements, 0), 1) AS matched_pct\nFROM agg_monitor.flight_snapshot f\nJOIN agg_monitor.run_log r ON r.run_id = f.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND f.flight_no = '${flight}' AND f.sched_dep_utc = '${dep}' AND r.run_type = 'post_departure' AND r.run_id = (SELECT max(run_id) FROM agg_monitor.run_log rr JOIN agg_monitor.flight_snapshot ff USING (run_id) WHERE rr.run_type = 'post_departure' AND rr.status = 'OK' AND rr.env = '${env}' AND ff.flight_no = '${flight}' AND ff.sched_dep_utc = '${dep}')\nORDER BY f.flight_no, f.snapshot_utc"
+    }
+   ],
+   "description": "Live movements from API only",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     },
+     "unit": "none",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "/^api_only_movements$/",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "center"
+   }
+  },
+  {
+   "id": 9,
+   "type": "stat",
+   "title": "PNR-only movements",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 4,
+    "y": 8,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT f.*, r.run_type,\n       to_char(f.snapshot_utc AT TIME ZONE 'UTC', 'DD/MM HH24:MI') || ' (' ||\n         CASE WHEN f.hrs_to_dep > 0 THEN 'T-' || f.hrs_to_dep || 'h'\n              WHEN f.hrs_to_dep < 0 THEN 'T+' || round(-f.hrs_to_dep * 60) || 'm' ELSE 'T0' END || ')' AS snapshot_label,\n       round(100.0 * f.perfect / nullif(f.assessable, 0), 1) AS perfect_pct,\n       round(100.0 * f.under / nullif(f.assessable, 0), 1) AS under_pct,\n       round(100.0 * f.over / nullif(f.assessable, 0), 1) AS over_pct,\n       round(100.0 * f.merged_movements / nullif(f.api_only_movements + f.pnr_only_movements + f.merged_movements, 0), 1) AS matched_pct\nFROM agg_monitor.flight_snapshot f\nJOIN agg_monitor.run_log r ON r.run_id = f.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND f.flight_no = '${flight}' AND f.sched_dep_utc = '${dep}' AND r.run_type = 'post_departure' AND r.run_id = (SELECT max(run_id) FROM agg_monitor.run_log rr JOIN agg_monitor.flight_snapshot ff USING (run_id) WHERE rr.run_type = 'post_departure' AND rr.status = 'OK' AND rr.env = '${env}' AND ff.flight_no = '${flight}' AND ff.sched_dep_utc = '${dep}')\nORDER BY f.flight_no, f.snapshot_utc"
+    }
+   ],
+   "description": "Live movements from PNR only",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "yellow"
+     },
+     "unit": "none",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "/^pnr_only_movements$/",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "center"
+   }
+  },
+  {
+   "id": 10,
+   "type": "stat",
+   "title": "API + PNR movements",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 8,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT f.*, r.run_type,\n       to_char(f.snapshot_utc AT TIME ZONE 'UTC', 'DD/MM HH24:MI') || ' (' ||\n         CASE WHEN f.hrs_to_dep > 0 THEN 'T-' || f.hrs_to_dep || 'h'\n              WHEN f.hrs_to_dep < 0 THEN 'T+' || round(-f.hrs_to_dep * 60) || 'm' ELSE 'T0' END || ')' AS snapshot_label,\n       round(100.0 * f.perfect / nullif(f.assessable, 0), 1) AS perfect_pct,\n       round(100.0 * f.under / nullif(f.assessable, 0), 1) AS under_pct,\n       round(100.0 * f.over / nullif(f.assessable, 0), 1) AS over_pct,\n       round(100.0 * f.merged_movements / nullif(f.api_only_movements + f.pnr_only_movements + f.merged_movements, 0), 1) AS matched_pct\nFROM agg_monitor.flight_snapshot f\nJOIN agg_monitor.run_log r ON r.run_id = f.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND f.flight_no = '${flight}' AND f.sched_dep_utc = '${dep}' AND r.run_type = 'post_departure' AND r.run_id = (SELECT max(run_id) FROM agg_monitor.run_log rr JOIN agg_monitor.flight_snapshot ff USING (run_id) WHERE rr.run_type = 'post_departure' AND rr.status = 'OK' AND rr.env = '${env}' AND ff.flight_no = '${flight}' AND ff.sched_dep_utc = '${dep}')\nORDER BY f.flight_no, f.snapshot_utc"
+    }
+   ],
+   "description": "Merged, so cross-checked",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "green"
+     },
+     "unit": "none",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "/^merged_movements$/",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "center"
+   }
+  },
+  {
+   "id": 11,
+   "type": "stat",
+   "title": "Soft-deleted",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 8,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT f.*, r.run_type,\n       to_char(f.snapshot_utc AT TIME ZONE 'UTC', 'DD/MM HH24:MI') || ' (' ||\n         CASE WHEN f.hrs_to_dep > 0 THEN 'T-' || f.hrs_to_dep || 'h'\n              WHEN f.hrs_to_dep < 0 THEN 'T+' || round(-f.hrs_to_dep * 60) || 'm' ELSE 'T0' END || ')' AS snapshot_label,\n       round(100.0 * f.perfect / nullif(f.assessable, 0), 1) AS perfect_pct,\n       round(100.0 * f.under / nullif(f.assessable, 0), 1) AS under_pct,\n       round(100.0 * f.over / nullif(f.assessable, 0), 1) AS over_pct,\n       round(100.0 * f.merged_movements / nullif(f.api_only_movements + f.pnr_only_movements + f.merged_movements, 0), 1) AS matched_pct\nFROM agg_monitor.flight_snapshot f\nJOIN agg_monitor.run_log r ON r.run_id = f.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND f.flight_no = '${flight}' AND f.sched_dep_utc = '${dep}' AND r.run_type = 'post_departure' AND r.run_id = (SELECT max(run_id) FROM agg_monitor.run_log rr JOIN agg_monitor.flight_snapshot ff USING (run_id) WHERE rr.run_type = 'post_departure' AND rr.status = 'OK' AND rr.env = '${env}' AND ff.flight_no = '${flight}' AND ff.sched_dep_utc = '${dep}')\nORDER BY f.flight_no, f.snapshot_utc"
+    }
+   ],
+   "description": "Copies left behind by normal merges. Expected, not over-aggregation",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     },
+     "unit": "none",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "/^soft_deleted_movements$/",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "center"
+   }
+  },
+  {
+   "id": 12,
+   "type": "stat",
+   "title": "Merged into soft-deleted",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 8,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT f.*, r.run_type,\n       to_char(f.snapshot_utc AT TIME ZONE 'UTC', 'DD/MM HH24:MI') || ' (' ||\n         CASE WHEN f.hrs_to_dep > 0 THEN 'T-' || f.hrs_to_dep || 'h'\n              WHEN f.hrs_to_dep < 0 THEN 'T+' || round(-f.hrs_to_dep * 60) || 'm' ELSE 'T0' END || ')' AS snapshot_label,\n       round(100.0 * f.perfect / nullif(f.assessable, 0), 1) AS perfect_pct,\n       round(100.0 * f.under / nullif(f.assessable, 0), 1) AS under_pct,\n       round(100.0 * f.over / nullif(f.assessable, 0), 1) AS over_pct,\n       round(100.0 * f.merged_movements / nullif(f.api_only_movements + f.pnr_only_movements + f.merged_movements, 0), 1) AS matched_pct\nFROM agg_monitor.flight_snapshot f\nJOIN agg_monitor.run_log r ON r.run_id = f.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND f.flight_no = '${flight}' AND f.sched_dep_utc = '${dep}' AND r.run_type = 'post_departure' AND r.run_id = (SELECT max(run_id) FROM agg_monitor.run_log rr JOIN agg_monitor.flight_snapshot ff USING (run_id) WHERE rr.run_type = 'post_departure' AND rr.status = 'OK' AND rr.env = '${env}' AND ff.flight_no = '${flight}' AND ff.sched_dep_utc = '${dep}')\nORDER BY f.flight_no, f.snapshot_utc"
+    }
+   ],
+   "description": "Known defect: merged into a movement that is itself soft-deleted",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "red"
+     },
+     "unit": "none",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "/^merged_into_soft_deleted$/",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "center"
+   }
+  },
+  {
+   "id": 13,
+   "type": "stat",
+   "title": "Live movements missing DOB",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 20,
+    "y": 8,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT f.*, r.run_type,\n       to_char(f.snapshot_utc AT TIME ZONE 'UTC', 'DD/MM HH24:MI') || ' (' ||\n         CASE WHEN f.hrs_to_dep > 0 THEN 'T-' || f.hrs_to_dep || 'h'\n              WHEN f.hrs_to_dep < 0 THEN 'T+' || round(-f.hrs_to_dep * 60) || 'm' ELSE 'T0' END || ')' AS snapshot_label,\n       round(100.0 * f.perfect / nullif(f.assessable, 0), 1) AS perfect_pct,\n       round(100.0 * f.under / nullif(f.assessable, 0), 1) AS under_pct,\n       round(100.0 * f.over / nullif(f.assessable, 0), 1) AS over_pct,\n       round(100.0 * f.merged_movements / nullif(f.api_only_movements + f.pnr_only_movements + f.merged_movements, 0), 1) AS matched_pct\nFROM agg_monitor.flight_snapshot f\nJOIN agg_monitor.run_log r ON r.run_id = f.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND f.flight_no = '${flight}' AND f.sched_dep_utc = '${dep}' AND r.run_type = 'post_departure' AND r.run_id = (SELECT max(run_id) FROM agg_monitor.run_log rr JOIN agg_monitor.flight_snapshot ff USING (run_id) WHERE rr.run_type = 'post_departure' AND rr.status = 'OK' AND rr.env = '${env}' AND ff.flight_no = '${flight}' AND ff.sched_dep_utc = '${dep}')\nORDER BY f.flight_no, f.snapshot_utc"
+    }
+   ],
+   "description": "Live movements with no date of birth",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     },
+     "unit": "none",
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "/^missing_dob$/",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "center"
+   }
+  },
+  {
+   "id": 14,
+   "type": "barchart",
+   "title": "Flight over time - bookings by class",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 12,
+    "w": 10,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT f.*, r.run_type,\n       to_char(f.snapshot_utc AT TIME ZONE 'UTC', 'DD/MM HH24:MI') || ' (' ||\n         CASE WHEN f.hrs_to_dep > 0 THEN 'T-' || f.hrs_to_dep || 'h'\n              WHEN f.hrs_to_dep < 0 THEN 'T+' || round(-f.hrs_to_dep * 60) || 'm' ELSE 'T0' END || ')' AS snapshot_label,\n       round(100.0 * f.perfect / nullif(f.assessable, 0), 1) AS perfect_pct,\n       round(100.0 * f.under / nullif(f.assessable, 0), 1) AS under_pct,\n       round(100.0 * f.over / nullif(f.assessable, 0), 1) AS over_pct,\n       round(100.0 * f.merged_movements / nullif(f.api_only_movements + f.pnr_only_movements + f.merged_movements, 0), 1) AS matched_pct\nFROM agg_monitor.flight_snapshot f\nJOIN agg_monitor.run_log r ON r.run_id = f.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND f.flight_no = '${flight}' AND f.sched_dep_utc = '${dep}'\nORDER BY f.flight_no, f.snapshot_utc"
+    }
+   ],
+   "description": "One bar per run. Before API arrives most bookings look perfect (PNR only).",
+   "options": {
+    "xField": "snapshot_label",
+    "stacking": "normal",
+    "orientation": "vertical",
+    "showValue": "never",
+    "groupWidth": 0.8,
+    "barWidth": 0.9,
+    "xTickLabelRotation": -30,
+    "legend": {
+     "showLegend": true,
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "fillOpacity": 85,
+      "lineWidth": 0
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "perfect"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "green"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "Perfect"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "under"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "orange"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "Under"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "over"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "red"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "Over"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "no_pax"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "purple"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "No pax"
+       }
+      ]
+     }
+    ]
+   },
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "flight_no": true,
+       "run_type": true,
+       "hrs_to_dep": true,
+       "dep_bucket": true,
+       "bookings": true,
+       "assessable": true,
+       "under_api_pnr_split": true,
+       "under_pnr_pnr": true,
+       "under_api_api": true,
+       "api_only_movements": true,
+       "pnr_only_movements": true,
+       "merged_movements": true,
+       "soft_deleted_movements": true,
+       "merged_into_soft_deleted": true,
+       "missing_name": true,
+       "missing_dob": true,
+       "missing_doc": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 15,
+   "type": "barchart",
+   "title": "Flight over time - movement sources",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 10,
+    "y": 12,
+    "w": 8,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT f.*, r.run_type,\n       to_char(f.snapshot_utc AT TIME ZONE 'UTC', 'DD/MM HH24:MI') || ' (' ||\n         CASE WHEN f.hrs_to_dep > 0 THEN 'T-' || f.hrs_to_dep || 'h'\n              WHEN f.hrs_to_dep < 0 THEN 'T+' || round(-f.hrs_to_dep * 60) || 'm' ELSE 'T0' END || ')' AS snapshot_label,\n       round(100.0 * f.perfect / nullif(f.assessable, 0), 1) AS perfect_pct,\n       round(100.0 * f.under / nullif(f.assessable, 0), 1) AS under_pct,\n       round(100.0 * f.over / nullif(f.assessable, 0), 1) AS over_pct,\n       round(100.0 * f.merged_movements / nullif(f.api_only_movements + f.pnr_only_movements + f.merged_movements, 0), 1) AS matched_pct\nFROM agg_monitor.flight_snapshot f\nJOIN agg_monitor.run_log r ON r.run_id = f.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND f.flight_no = '${flight}' AND f.sched_dep_utc = '${dep}'\nORDER BY f.flight_no, f.snapshot_utc"
+    }
+   ],
+   "description": "API arrives at check-in, so API-only and merged movements grow towards departure.",
+   "options": {
+    "xField": "snapshot_label",
+    "stacking": "normal",
+    "orientation": "vertical",
+    "showValue": "never",
+    "groupWidth": 0.8,
+    "barWidth": 0.9,
+    "xTickLabelRotation": -30,
+    "legend": {
+     "showLegend": true,
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "fillOpacity": 85,
+      "lineWidth": 0
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "pnr_only_movements"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "yellow"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "PNR only"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "api_only_movements"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "blue"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "API only"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "merged_movements"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "green"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "API + PNR"
+       }
+      ]
+     }
+    ]
+   },
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "flight_no": true,
+       "run_type": true,
+       "hrs_to_dep": true,
+       "dep_bucket": true,
+       "bookings": true,
+       "assessable": true,
+       "perfect": true,
+       "under": true,
+       "over": true,
+       "no_pax": true,
+       "under_api_pnr_split": true,
+       "under_pnr_pnr": true,
+       "under_api_api": true,
+       "soft_deleted_movements": true,
+       "merged_into_soft_deleted": true,
+       "missing_name": true,
+       "missing_dob": true,
+       "missing_doc": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 16,
+   "type": "barchart",
+   "title": "Under-aggregation types",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 12,
+    "w": 6,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT f.*, r.run_type,\n       to_char(f.snapshot_utc AT TIME ZONE 'UTC', 'DD/MM HH24:MI') || ' (' ||\n         CASE WHEN f.hrs_to_dep > 0 THEN 'T-' || f.hrs_to_dep || 'h'\n              WHEN f.hrs_to_dep < 0 THEN 'T+' || round(-f.hrs_to_dep * 60) || 'm' ELSE 'T0' END || ')' AS snapshot_label,\n       round(100.0 * f.perfect / nullif(f.assessable, 0), 1) AS perfect_pct,\n       round(100.0 * f.under / nullif(f.assessable, 0), 1) AS under_pct,\n       round(100.0 * f.over / nullif(f.assessable, 0), 1) AS over_pct,\n       round(100.0 * f.merged_movements / nullif(f.api_only_movements + f.pnr_only_movements + f.merged_movements, 0), 1) AS matched_pct\nFROM agg_monitor.flight_snapshot f\nJOIN agg_monitor.run_log r ON r.run_id = f.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND f.flight_no = '${flight}' AND f.sched_dep_utc = '${dep}' AND r.run_type = 'post_departure' AND r.run_id = (SELECT max(run_id) FROM agg_monitor.run_log rr JOIN agg_monitor.flight_snapshot ff USING (run_id) WHERE rr.run_type = 'post_departure' AND rr.status = 'OK' AND rr.env = '${env}' AND ff.flight_no = '${flight}' AND ff.sched_dep_utc = '${dep}')\nORDER BY f.flight_no, f.snapshot_utc"
+    }
+   ],
+   "description": "API/PNR split = same passenger as an API-only and a PNR-only movement.",
+   "options": {
+    "xField": "flight_no",
+    "stacking": "none",
+    "orientation": "horizontal",
+    "showValue": "always",
+    "legend": {
+     "showLegend": true,
+     "displayMode": "list",
+     "placement": "bottom"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "under_api_pnr_split"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "orange"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "API/PNR split"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "under_pnr_pnr"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "yellow"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "PNR-PNR"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "under_api_api"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "blue"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "API-API"
+       }
+      ]
+     }
+    ]
+   },
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "run_type": true,
+       "snapshot_label": true,
+       "hrs_to_dep": true,
+       "dep_bucket": true,
+       "bookings": true,
+       "assessable": true,
+       "perfect": true,
+       "under": true,
+       "over": true,
+       "no_pax": true,
+       "api_only_movements": true,
+       "pnr_only_movements": true,
+       "merged_movements": true,
+       "soft_deleted_movements": true,
+       "merged_into_soft_deleted": true,
+       "missing_name": true,
+       "missing_dob": true,
+       "missing_doc": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 17,
+   "type": "table",
+   "title": "Bookings - problems first",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 21,
+    "w": 24,
+    "h": 10
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT b.*,\n       CASE b.class WHEN 'under' THEN 1 WHEN 'over' THEN 2 WHEN 'empty' THEN 3 WHEN 'no_pax' THEN 4 ELSE 5 END AS issue_rank\nFROM agg_monitor.booking_detail b\nJOIN agg_monitor.run_log r ON r.run_id = b.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND r.run_id = (SELECT max(run_id) FROM agg_monitor.run_log rr JOIN agg_monitor.flight_snapshot ff USING (run_id) WHERE rr.run_type = 'post_departure' AND rr.status = 'OK' AND rr.env = '${env}' AND ff.flight_no = '${flight}' AND ff.sched_dep_utc = '${dep}') AND b.booking_ref_hash LIKE '${booking}%'\nORDER BY issue_rank, b.flight_no, b.booking_ref_hash"
+    }
+   ],
+   "description": "Every booking on the flight from the post-departure run. Empty = all its movements were merged into another booking (should never happen).",
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "filterable": true,
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      }
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Class"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "under": {
+            "color": "orange",
+            "index": 0,
+            "text": "under"
+           },
+           "over": {
+            "color": "red",
+            "index": 1,
+            "text": "over"
+           },
+           "empty": {
+            "color": "purple",
+            "index": 2,
+            "text": "empty"
+           },
+           "no_pax": {
+            "color": "blue",
+            "index": 3,
+            "text": "no pax"
+           },
+           "perfect": {
+            "color": "green",
+            "index": 4,
+            "text": "perfect"
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Into soft-deleted"
+      },
+      "properties": [
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "transparent",
+           "value": null
+          },
+          {
+           "color": "red",
+           "value": 1
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Into other booking"
+      },
+      "properties": [
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "transparent",
+           "value": null
+          },
+          {
+           "color": "red",
+           "value": 1
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "DOB conflict"
+      },
+      "properties": [
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "transparent",
+           "value": null
+          },
+          {
+           "color": "red",
+           "value": 1
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "sortBy": [
+     {
+      "displayName": "issue_rank",
+      "desc": false
+     }
+    ],
+    "footer": {
+     "show": false
+    }
+   },
+   "transformations": [
+    {
+     "id": "sortBy",
+     "options": {
+      "sort": [
+       {
+        "field": "issue_rank",
+        "desc": false
+       }
+      ]
+     }
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "flight_no": true,
+       "issue_rank": true
+      },
+      "renameByName": {
+       "booking_ref_hash": "Booking",
+       "class": "Class",
+       "under_type": "Under type",
+       "pax_expected": "Pax expected",
+       "movements_live": "Movements",
+       "api_only": "API only",
+       "pnr_only": "PNR only",
+       "merged": "API + PNR",
+       "movements_soft_deleted": "Soft-deleted",
+       "merged_into_soft_deleted": "Into soft-deleted",
+       "merged_into_other_booking": "Into other booking",
+       "pairs_dob_match": "DOB match pairs",
+       "pairs_doc_match": "Doc match pairs",
+       "pairs_across_bookings": "Pairs in other bookings",
+       "dob_conflict": "DOB conflict"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 18,
+   "type": "table",
+   "title": "Movements - what we know about each one",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 31,
+    "w": 24,
+    "h": 11
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT m.run_id, m.flight_no, m.sched_dep_utc, m.booking_ref_hash, m.movement_hash, m.source, m.messages,\n       m.merged_into_hash, m.svx_id_count, m.pole_id_count, m.person_pole_hash,\n       m.soft_deleted::text AS soft_deleted,\n       m.merged_into_soft_deleted::text AS merged_into_soft_deleted,\n       m.merged_into_other_booking::text AS merged_into_other_booking,\n       m.name_present::text AS name_present,\n       m.dob_present::text AS dob_present,\n       m.doc_present::text AS doc_present,\n       m.passenger_ref_present::text AS passenger_ref_present,\n       m.dob_conflict::text AS dob_conflict,\n       m.name_conflict::text AS name_conflict\nFROM agg_monitor.movement_detail m\nJOIN agg_monitor.run_log r ON r.run_id = m.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND r.run_id = (SELECT max(run_id) FROM agg_monitor.run_log rr JOIN agg_monitor.flight_snapshot ff USING (run_id) WHERE rr.run_type = 'post_departure' AND rr.status = 'OK' AND rr.env = '${env}' AND ff.flight_no = '${flight}' AND ff.sched_dep_utc = '${dep}') AND m.booking_ref_hash LIKE '${booking}%'\nORDER BY m.booking_ref_hash, m.soft_deleted, m.movement_hash"
+    }
+   ],
+   "description": "Live and soft-deleted movements. Name / DOB / document present are what aggregation relies on.",
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "filterable": true,
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      }
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Source"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "API": {
+            "color": "blue",
+            "index": 0,
+            "text": "API"
+           },
+           "PNR": {
+            "color": "yellow",
+            "index": 1,
+            "text": "PNR"
+           },
+           "API+PNR": {
+            "color": "green",
+            "index": 2,
+            "text": "API + PNR"
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Name"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "true": {
+            "color": "green",
+            "index": 0,
+            "text": "Y"
+           },
+           "false": {
+            "color": "red",
+            "index": 1,
+            "text": "N"
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "DOB"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "true": {
+            "color": "green",
+            "index": 0,
+            "text": "Y"
+           },
+           "false": {
+            "color": "red",
+            "index": 1,
+            "text": "N"
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Document"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "true": {
+            "color": "green",
+            "index": 0,
+            "text": "Y"
+           },
+           "false": {
+            "color": "red",
+            "index": 1,
+            "text": "N"
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Passenger ref"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "true": {
+            "color": "green",
+            "index": 0,
+            "text": "Y"
+           },
+           "false": {
+            "color": "red",
+            "index": 1,
+            "text": "N"
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "DOB conflict"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "true": {
+            "color": "red",
+            "index": 0,
+            "text": "Y"
+           },
+           "false": {
+            "color": "transparent",
+            "index": 1,
+            "text": ""
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Name conflict"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "true": {
+            "color": "red",
+            "index": 0,
+            "text": "Y"
+           },
+           "false": {
+            "color": "transparent",
+            "index": 1,
+            "text": ""
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Into soft-deleted"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "true": {
+            "color": "red",
+            "index": 0,
+            "text": "Y"
+           },
+           "false": {
+            "color": "transparent",
+            "index": 1,
+            "text": ""
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Into other booking"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "true": {
+            "color": "red",
+            "index": 0,
+            "text": "Y"
+           },
+           "false": {
+            "color": "transparent",
+            "index": 1,
+            "text": ""
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Soft-deleted"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "true": {
+            "color": "text",
+            "index": 0,
+            "text": "soft-deleted"
+           },
+           "false": {
+            "color": "transparent",
+            "index": 1,
+            "text": ""
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "footer": {
+     "show": false
+    }
+   },
+   "transformations": [
+    {
+     "id": "sortBy",
+     "options": {
+      "sort": [
+       {
+        "field": "booking_ref_hash"
+       }
+      ]
+     }
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "flight_no": true
+      },
+      "renameByName": {
+       "booking_ref_hash": "Booking",
+       "movement_hash": "Movement",
+       "source": "Source",
+       "soft_deleted": "Soft-deleted",
+       "merged_into_hash": "Merged into",
+       "merged_into_soft_deleted": "Into soft-deleted",
+       "merged_into_other_booking": "Into other booking",
+       "messages": "Messages",
+       "svx_id_count": "SVX ids",
+       "pole_id_count": "POLE ids",
+       "name_present": "Name",
+       "dob_present": "DOB",
+       "doc_present": "Document",
+       "passenger_ref_present": "Passenger ref",
+       "dob_conflict": "DOB conflict",
+       "name_conflict": "Name conflict"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 19,
+   "type": "table",
+   "title": "Movements sharing a DOB or document",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 42,
+    "w": 24,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT p.flight_no, p.sched_dep_utc, p.scope, p.booking_a_hash, p.movement_a_hash, p.source_a,\n       p.booking_b_hash, p.movement_b_hash, p.source_b, p.dob_match::text AS dob_match, p.doc_match::text AS doc_match,\n       p.name_match, p.passenger_ref_match::text AS passenger_ref_match, p.likely_same_person::text AS likely_same_person\nFROM agg_monitor.movement_pair p\nJOIN agg_monitor.run_log r ON r.run_id = p.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND r.run_id = (SELECT max(run_id) FROM agg_monitor.run_log rr JOIN agg_monitor.flight_snapshot ff USING (run_id) WHERE rr.run_type = 'post_departure' AND rr.status = 'OK' AND rr.env = '${env}' AND ff.flight_no = '${flight}' AND ff.sched_dep_utc = '${dep}')\nORDER BY p.scope DESC, p.booking_a_hash"
+    }
+   ],
+   "description": "Within booking = should have merged. Across bookings = possibly a broken booking link.",
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "filterable": true,
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      }
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Scope"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "within_booking": {
+            "color": "orange",
+            "index": 0,
+            "text": "within booking"
+           },
+           "across_bookings": {
+            "color": "red",
+            "index": 1,
+            "text": "across bookings"
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Likely same person"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "true": {
+            "color": "red",
+            "index": 0,
+            "text": "Y"
+           },
+           "false": {
+            "color": "transparent",
+            "index": 1,
+            "text": ""
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "DOB match"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "true": {
+            "color": "green",
+            "index": 0,
+            "text": "Y"
+           },
+           "false": {
+            "color": "red",
+            "index": 1,
+            "text": "N"
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Doc match"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "true": {
+            "color": "green",
+            "index": 0,
+            "text": "Y"
+           },
+           "false": {
+            "color": "red",
+            "index": 1,
+            "text": "N"
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "footer": {
+     "show": false
+    }
+   },
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "flight_no": true
+      },
+      "renameByName": {
+       "scope": "Scope",
+       "booking_a_hash": "Booking A",
+       "movement_a_hash": "Movement A",
+       "source_a": "Source A",
+       "booking_b_hash": "Booking B",
+       "movement_b_hash": "Movement B",
+       "source_b": "Source B",
+       "dob_match": "DOB match",
+       "doc_match": "Doc match",
+       "name_match": "Name match",
+       "passenger_ref_match": "Passenger ref match",
+       "likely_same_person": "Likely same person"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
