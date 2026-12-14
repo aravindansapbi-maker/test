@@ -627,7 +627,7 @@
       },
       "renameByName": {
        "flight_no": "Flight Number",
-       "booking_ref_hash": "Booking",
+       "booking_ref_hash": "Booking id",
        "class": "Class",
        "under_type": "Under Type",
        "pax_expected": "Pax Expected",
@@ -641,7 +641,10 @@
        "pairs_dob_match": "DOB Match Pairs",
        "pairs_doc_match": "Doc Match Pairs",
        "pairs_across_bookings": "Pairs in Other Bookings",
-       "dob_conflict": "DOB Conflict"
+       "dob_conflict": "DOB Conflict",
+       "merged_same_dob": "Merges same DOB",
+       "merged_diff_dob": "Merges diff DOB",
+       "merged_same_doc": "Merges same doc"
       },
       "indexByName": {
        "flight_no": 0,

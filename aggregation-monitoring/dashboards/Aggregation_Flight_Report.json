@@ -1413,7 +1413,7 @@
        "issue_rank": true
       },
       "renameByName": {
-       "booking_ref_hash": "Booking",
+       "booking_ref_hash": "Booking id",
        "class": "Class",
        "under_type": "Under type",
        "pax_expected": "Pax expected",
@@ -1427,7 +1427,10 @@
        "pairs_dob_match": "DOB match pairs",
        "pairs_doc_match": "Doc match pairs",
        "pairs_across_bookings": "Pairs in other bookings",
-       "dob_conflict": "DOB conflict"
+       "dob_conflict": "DOB conflict",
+       "merged_same_dob": "Merges same DOB",
+       "merged_diff_dob": "Merges diff DOB",
+       "merged_same_doc": "Merges same doc"
       }
      }
     }
@@ -1457,10 +1460,10 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT m.run_id, m.flight_no, m.sched_dep_utc, m.booking_ref_hash, m.movement_hash, m.source, m.messages,\n       m.merged_into_hash, m.svx_id_count, m.pole_id_count, m.person_pole_hash,\n       m.soft_deleted::text AS soft_deleted,\n       m.merged_into_soft_deleted::text AS merged_into_soft_deleted,\n       m.merged_into_other_booking::text AS merged_into_other_booking,\n       m.name_present::text AS name_present,\n       m.dob_present::text AS dob_present,\n       m.doc_present::text AS doc_present,\n       m.passenger_ref_present::text AS passenger_ref_present,\n       m.dob_conflict::text AS dob_conflict,\n       m.name_conflict::text AS name_conflict\nFROM agg_monitor.movement_detail m\nJOIN agg_monitor.run_log r ON r.run_id = m.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND r.run_id = (SELECT max(run_id) FROM agg_monitor.run_log rr JOIN agg_monitor.flight_snapshot ff USING (run_id) WHERE rr.run_type = 'post_departure' AND rr.status = 'OK' AND rr.env = '${env}' AND ff.flight_no = '${flight}' AND ff.sched_dep_utc = '${dep}') AND m.booking_ref_hash LIKE '${booking}%'\nORDER BY m.booking_ref_hash, m.soft_deleted, m.movement_hash"
+     "rawSql": "SELECT m.run_id, m.flight_no, m.sched_dep_utc, m.booking_ref_hash, m.movement_hash, m.source, m.messages,\n       m.merged_into_hash, m.svx_id_count, m.pole_id_count, m.person_pole_hash,\n       m.soft_deleted::text AS soft_deleted,\n       m.merged_into_soft_deleted::text AS merged_into_soft_deleted,\n       m.merged_into_other_booking::text AS merged_into_other_booking,\n       m.name_present::text AS name_present,\n       m.dob_present::text AS dob_present,\n       m.doc_present::text AS doc_present,\n       m.passenger_ref_present::text AS passenger_ref_present,\n       m.dob_conflict::text AS dob_conflict,\n       m.name_conflict::text AS name_conflict, m.api_event, m.merged_same_dob::text AS merged_same_dob, m.merged_same_doc::text AS merged_same_doc, m.merged_name_match\nFROM agg_monitor.movement_detail m\nJOIN agg_monitor.run_log r ON r.run_id = m.run_id\nWHERE r.status = 'OK' AND r.env = '${env}' AND r.run_id = (SELECT max(run_id) FROM agg_monitor.run_log rr JOIN agg_monitor.flight_snapshot ff USING (run_id) WHERE rr.run_type = 'post_departure' AND rr.status = 'OK' AND rr.env = '${env}' AND ff.flight_no = '${flight}' AND ff.sched_dep_utc = '${dep}') AND m.booking_ref_hash LIKE '${booking}%'\nORDER BY m.booking_ref_hash, m.soft_deleted, m.movement_hash"
     }
    ],
-   "description": "Live and soft-deleted movements. Name / DOB / document present are what aggregation relies on.",
+   "description": "Movement id is the Cerberus movement id. For a soft-deleted movement, the last columns compare it with the movement it merged into.",
    "fieldConfig": {
     "defaults": {
      "custom": {
@@ -1853,8 +1856,8 @@
        "flight_no": true
       },
       "renameByName": {
-       "booking_ref_hash": "Booking",
-       "movement_hash": "Movement",
+       "booking_ref_hash": "Booking id",
+       "movement_hash": "Movement id",
        "source": "Source",
        "soft_deleted": "Soft-deleted",
        "merged_into_hash": "Merged into",
@@ -1868,7 +1871,11 @@
        "doc_present": "Document",
        "passenger_ref_present": "Passenger ref",
        "dob_conflict": "DOB conflict",
-       "name_conflict": "Name conflict"
+       "name_conflict": "Name conflict",
+       "api_event": "API messages",
+       "merged_same_dob": "Same DOB as target",
+       "merged_same_doc": "Same doc as target",
+       "merged_name_match": "Name vs target"
       }
      }
     }

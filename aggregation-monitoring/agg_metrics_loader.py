@@ -30,10 +30,12 @@ Target (metrics DB)
 
 Privacy
   Names, DOBs and document numbers are only compared inside the CDC store query
-  results in memory. Nothing personal is written: booking/movement/pole ids are
-  HMAC-SHA256 hashes with AGG_HASH_SALT (keep it secret and fixed, so the same
-  booking gets the same hash every run). Hourly mode never reads names/DOB/docs
-  out of the database at all - only present/absent flags.
+  results in memory. Nothing personal is written. Booking movement ids and movement
+  ids are stored as they are in Cerberus (they are already system hashes, agreed with
+  Rob 11/12) so they can be searched in Cerberus, which still checks access. POLE ids
+  point at a person, so they are HMAC-SHA256 hashed with AGG_HASH_SALT (keep it
+  secret and fixed). Hourly mode never reads names/DOB/docs out of the database at
+  all - only present/absent flags.
 
 Examples
   export AGG_ENV=SIT AGG_HASH_SALT='...' METRICS_HOST=mmametricsdb.cluster-....rds.amazonaws.com
@@ -47,7 +49,7 @@ import argparse, csv, getpass, hashlib, hmac, io, json, os, re, shutil, subproce
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
-VERSION = 'agg_metrics_loader 1.1'
+VERSION = 'agg_metrics_loader 1.2'
 UTC = timezone.utc
 ID_OK = re.compile(r'^[A-Za-z0-9:=/_.\-]+$')
 
@@ -61,6 +63,7 @@ FIELD_KEYS = {
     'arr_dt':    ['flightDetails.arrivalDateTime'],
     'arr_date':  ['flightSummary.flightArrivalDate'],
     'arr_time':  ['flightSummary.flightArrivalTime'],
+    'event':     ['flightDetails.eventCode'],          # API message type: CI = check-in, DC = departure confirmed
 }
 RAIL_PORTS = {'QQS', 'XPG', 'ZYR', 'XQE', 'QQA', 'XHN', 'XRF'}   # Eurostar stations, filtered out with carrier 9F
 EXCLUDE_CARRIERS = {'9F'}
@@ -321,6 +324,7 @@ VALID = {
     'arr_dt':   re.compile(r'^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(:\d\d)?$'),
     'arr_date': re.compile(r'^\d{4}-\d\d-\d\d$'),
     'arr_time': re.compile(r'^\d\d:?\d\d$'),
+    'event':    re.compile(r'^[A-Z]{2}$'),
 }
 
 def decode_fields(kv_json, fields):
@@ -342,7 +346,8 @@ def decode_fields(kv_json, fields):
         for k in keys:
             vals = [v for v in found.get(k, []) if rx is None or rx.match(v)]
             if vals:
-                out[f] = Counter(vals).most_common(1)[0][0]
+                # event: keep every code seen across the movement's messages (e.g. CI+DC); others: most common value
+                out[f] = '+'.join(sorted(set(vals))) if f == 'event' else Counter(vals).most_common(1)[0][0]
                 break
     return out
 
@@ -363,11 +368,25 @@ def build_movements(rows, fields=None):
             'sd': truthy(r.get('soft_deleted')),
             'flight': d.get('flight'), 'carrier': d.get('carrier'), 'dep_port': d.get('dep_port'),
             'arr_port': d.get('arr_port'), 'sched_arr': arr, 'mode': None,
+            'events': set(filter(None, d.get('event', '').split('+'))),
         }
     return mv
 
 def source_of(m):
     return 'API+PNR' if m['api'] and m['pnr'] else ('PNR' if m['pnr'] else 'API')
+
+def api_event(m):
+    """API message types seen on a movement: CI (check-in), DC (departure confirmed), CI+DC, OTHER, NONE; None if no API"""
+    if not m['api']:
+        return None
+    e = m.get('events') or set()
+    if 'CI' in e and 'DC' in e:
+        return 'CI+DC'
+    if 'DC' in e:
+        return 'DC'
+    if 'CI' in e:
+        return 'CI'
+    return 'OTHER' if e else 'NONE'
 
 def iata_first(values):
     vals = [v for v in values if v]
@@ -437,7 +456,10 @@ def is_airpax(b):
 
 COUNT_COLS = ['bookings', 'assessable', 'perfect', 'under', 'over', 'no_pax', 'under_api_pnr_split', 'under_pnr_pnr',
               'under_api_api', 'api_only_movements', 'pnr_only_movements', 'merged_movements', 'soft_deleted_movements',
-              'merged_into_soft_deleted', 'missing_name', 'missing_dob', 'missing_doc']
+              'merged_into_soft_deleted', 'missing_name', 'missing_dob', 'missing_doc',
+              'api_ci_only_movements', 'api_dc_only_movements', 'api_ci_dc_movements', 'api_no_event_movements']
+EVENT_COL = {'CI': 'api_ci_only_movements', 'DC': 'api_dc_only_movements', 'CI+DC': 'api_ci_dc_movements',
+             'OTHER': 'api_no_event_movements', 'NONE': 'api_no_event_movements'}
 
 def counts(bookings):
     c = Counter()
@@ -457,6 +479,9 @@ def counts(bookings):
             c['missing_name'] += not m['name']
             c['missing_dob'] += not m['dob']
             c['missing_doc'] += not m['doc']
+            ev = api_event(m)
+            if ev:
+                c[EVENT_COL[ev]] += 1
     return {k: c[k] for k in COUNT_COLS}
 
 def group_flights(bookings):
@@ -562,11 +587,13 @@ TABLE_COLS = {
     'booking_detail': ['run_id', 'snapshot_utc', 'booking_ref_hash', 'flight_no', 'sched_dep_utc', 'hrs_to_dep', 'class',
                        'under_type', 'pax_expected', 'movements_live', 'movements_soft_deleted', 'api_only', 'pnr_only',
                        'merged', 'merged_into_soft_deleted', 'merged_into_other_booking', 'pairs_dob_match',
-                       'pairs_doc_match', 'pairs_across_bookings', 'dob_conflict'],
+                       'pairs_doc_match', 'pairs_across_bookings', 'dob_conflict', 'merged_same_dob', 'merged_diff_dob',
+                       'merged_same_doc'],
     'movement_detail': ['run_id', 'movement_hash', 'booking_ref_hash', 'flight_no', 'sched_dep_utc', 'source', 'messages',
                         'soft_deleted', 'merged_into_hash', 'merged_into_soft_deleted', 'merged_into_other_booking',
                         'svx_id_count', 'pole_id_count', 'person_pole_hash', 'name_present', 'dob_present', 'doc_present',
-                        'passenger_ref_present', 'dob_conflict', 'name_conflict'],
+                        'passenger_ref_present', 'dob_conflict', 'name_conflict', 'api_event', 'merged_same_dob',
+                        'merged_same_doc', 'merged_name_match'],
     'movement_pair': ['run_id', 'flight_no', 'sched_dep_utc', 'movement_a_hash', 'movement_b_hash', 'booking_a_hash',
                       'booking_b_hash', 'scope', 'source_a', 'source_b', 'dob_match', 'doc_match', 'name_match',
                       'passenger_ref_match', 'likely_same_person'],
@@ -703,8 +730,6 @@ def run_hourly(a, src, metrics, salt_ok):
     if a.dry_run:
         log('dry run: %d summary rows, %d flight rows - nothing written' % (len(srows), len(frows)))
         return 0
-    if not salt_ok:
-        sys.exit('AGG_HASH_SALT is not set.')
     if not a.replace and metrics.already(a.env, 'hourly', ts(snap)):
         log('an OK hourly run for %s %s is already loaded - skipping (use --replace to redo it)' % (a.env, ts(snap)))
         return 0
@@ -745,8 +770,9 @@ def run_postdep(a, src, metrics, salt_ok, hasher):
         return 0
     # identity values for pair checks (in memory only) and svx/pole counts, for movements on these flights
     mids = [m['mid'] for bs in flights.values() for b in bs for m in b['movements']]
+    targets = [m['sup'] for bs in flights.values() for b in bs for m in b['sd'] if m['sup']]
     ident = defaultdict(lambda: {'names': set(), 'dobs': set(), 'docs': set(), 'refs': set()})
-    for part in chunks(mids, 500):
+    for part in chunks(sorted(set(mids) | set(targets)), 500):
         for r in src.query(identity_sql(src, part)):
             d = ident[r['movement_id']]
             if (r.get('full_name') or '').strip():
@@ -766,9 +792,26 @@ def run_postdep(a, src, metrics, salt_ok, hasher):
         log('dry run: classes %s - nothing written' % dict(c))
         return 0
     if not salt_ok:
-        sys.exit('AGG_HASH_SALT is not set.')
+        sys.exit('AGG_HASH_SALT is not set (needed to hash POLE ids).')
     H = hasher
     keys = sorted(flights)
+    merge_cmp = {}                      # soft-deleted movement -> how it compares with the movement it merged into
+    for bs in flights.values():
+        for b in bs:
+            for m in b['sd']:
+                if not m['sup']:
+                    continue
+                ia, it = ident[m['mid']], ident[m['sup']]
+                nm = 'missing'
+                for na in ia['names'] or {''}:
+                    for nb in it['names'] or {''}:
+                        r = name_match(na, nb)
+                        if NAME_ORDER.index(r) < NAME_ORDER.index(nm):
+                            nm = r
+                merge_cmp[m['mid']] = {
+                    'same_dob': bool(ia['dobs'] & it['dobs']),
+                    'diff_dob': bool(ia['dobs'] and it['dobs'] and not ia['dobs'] & it['dobs']),
+                    'same_doc': bool(ia['docs'] & it['docs']), 'name': nm}
     if not a.replace:
         done = [k for k in keys if metrics.already(a.env, 'post_departure', None, k[0], ts(k[1]))]
         if done:
@@ -810,7 +853,8 @@ def run_postdep(a, src, metrics, salt_ok, hasher):
                 pstat[p['a']['bid']]['across'] += 1
                 pstat[p['b']['bid']]['across'] += 1
         for b in keep:
-            bh = H(b['bid'], 'B')
+            bh = b['bid']                       # Cerberus booking movement id (already a system hash)
+            mc = [merge_cmp[m['mid']] for m in b['sd'] if m['mid'] in merge_cmp]
             T['booking_detail'].append({
                 'run_id': run_id, 'snapshot_utc': ts(snap), 'booking_ref_hash': bh, 'flight_no': flight,
                 'sched_dep_utc': ts(dep), 'hrs_to_dep': hrs, 'class': b['class'], 'under_type': b['under_type'],
@@ -819,28 +863,34 @@ def run_postdep(a, src, metrics, salt_ok, hasher):
                 'merged_into_soft_deleted': b['into_sd'], 'merged_into_other_booking': b['into_other'],
                 'pairs_dob_match': pstat[b['bid']]['dob'],
                 'pairs_doc_match': pstat[b['bid']]['doc'], 'pairs_across_bookings': pstat[b['bid']]['across'],
-                'dob_conflict': sum(m['mid'] in dob_conf for m in b['live'])})
+                'dob_conflict': sum(m['mid'] in dob_conf for m in b['live']),
+                'merged_same_dob': sum(c['same_dob'] for c in mc), 'merged_diff_dob': sum(c['diff_dob'] for c in mc),
+                'merged_same_doc': sum(c['same_doc'] for c in mc)})
             for m in b['movements']:
                 pp = sorted(p for p in poles.get(m['mid'], ()) if str(p).startswith('P='))
                 T['movement_detail'].append({
-                    'run_id': run_id, 'movement_hash': H(m['mid'], 'M'), 'booking_ref_hash': bh, 'flight_no': flight,
+                    'run_id': run_id, 'movement_hash': m['mid'], 'booking_ref_hash': bh, 'flight_no': flight,
                     'sched_dep_utc': ts(dep), 'source': source_of(m), 'messages': m['msgs'], 'soft_deleted': m['sd'],
-                    'merged_into_hash': H(m['sup'], 'M') if m['sd'] and m['sup'] else None,
+                    'merged_into_hash': m['sup'] if m['sd'] and m['sup'] else None,
                     'merged_into_soft_deleted': bool(m.get('into_sd')), 'merged_into_other_booking': bool(m.get('into_other')),
                     'svx_id_count': len(svx.get(m['mid'], ())), 'pole_id_count': len(poles.get(m['mid'], ())),
                     'person_pole_hash': H(pp[0], 'P') if pp else None,
                     'name_present': m['name'], 'dob_present': m['dob'], 'doc_present': m['doc'], 'passenger_ref_present': m['ref'],
-                    'dob_conflict': m['mid'] in dob_conf, 'name_conflict': m['mid'] in name_conf})
+                    'dob_conflict': m['mid'] in dob_conf, 'name_conflict': m['mid'] in name_conf,
+                    'api_event': api_event(m),
+                    'merged_same_dob': merge_cmp[m['mid']]['same_dob'] if m['mid'] in merge_cmp else None,
+                    'merged_same_doc': merge_cmp[m['mid']]['same_doc'] if m['mid'] in merge_cmp else None,
+                    'merged_name_match': merge_cmp[m['mid']]['name'] if m['mid'] in merge_cmp else None})
         kept = {b['bid'] for b in keep}
         for p in pairs:
             if p['a']['bid'] not in kept or p['b']['bid'] not in kept:
                 continue
-            ha, hb = H(p['a']['mid'], 'M'), H(p['b']['mid'], 'M')
+            ha, hb = p['a']['mid'], p['b']['mid']
             A, B = (p['a'], p['b']) if ha < hb else (p['b'], p['a'])
             T['movement_pair'].append({
                 'run_id': run_id, 'flight_no': flight, 'sched_dep_utc': ts(dep),
                 'movement_a_hash': min(ha, hb), 'movement_b_hash': max(ha, hb),
-                'booking_a_hash': H(A['bid'], 'B'), 'booking_b_hash': H(B['bid'], 'B'),
+                'booking_a_hash': A['bid'], 'booking_b_hash': B['bid'],
                 'scope': 'within_booking' if A['bid'] == B['bid'] else 'across_bookings',
                 'source_a': source_of(A), 'source_b': source_of(B), 'dob_match': p['dob'], 'doc_match': p['doc'],
                 'name_match': p['name'], 'passenger_ref_match': p['ref'], 'likely_same_person': p['likely']})
@@ -967,6 +1017,10 @@ def selftest():
     ident['m3'] = {'names': {'LARKIN JUDE'}, 'dobs': {'1990-02-02'}, 'docs': set(), 'refs': set()}
     pairs = find_pairs([mv['m2'], mv['m3']], ident)
     assert len(pairs) == 1 and pairs[0]['name'] == 'token_order' and pairs[0]['likely'], pairs
+    mv2 = build_movements([dict(m('e1', 'b9', 1, 0, 1), kv=json.dumps([[['flightDetails.eventCode', '\x04CI'], ['flightDetails.eventCode', '\x04DC']]]))])
+    assert mv2['e1']['events'] == {'CI', 'DC'} and api_event(mv2['e1']) == 'CI+DC', mv2['e1']['events']
+    assert api_event(dict(mv['m3'])) is None and api_event(dict(mv['m2'], events=set())) == 'NONE'
+    assert fr['api_no_event_movements'] == fr['api_only_movements'] + fr['merged_movements'] - fr['api_ci_only_movements'] - fr['api_dc_only_movements'] - fr['api_ci_dc_movements']
     H = Hasher('s')
     assert H('b1', 'B') == H('b1', 'B') != Hasher('t')('b1', 'B') and H('b1', 'B').startswith('B')
     assert norm_flight('EK001') == 'EK0001' and bucket(-3) == '10 Dep 2h+ ago' and country('gblhr') == 'GB'

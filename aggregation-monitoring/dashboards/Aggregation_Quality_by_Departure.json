@@ -137,7 +137,7 @@
    "targets": [],
    "options": {
     "mode": "markdown",
-    "content": "**About This Dashboard** - how well Airpax bookings are aggregated into movements, by carrier, country and time to departure. Data: `agg_monitor` tables in mmametricsdb, loaded by agg_metrics_loader.py. Hourly runs cover departures from 2h ago to 72h ahead; the post-departure run (10-25 mins after take-off) adds booking, movement and DOB/document pair detail.  \n**Perfect** = live movements equal the passenger count. **Under** = more movements than passengers (same person not merged). **Over** = fewer movements than passengers (can also be a passenger whose data has not arrived). **Assessable** = bookings with a passenger count. Soft-deleted movements are left out (they are copies left by normal merges)."
+    "content": "**About This Dashboard** - how well Airpax bookings are aggregated into movements, by carrier, country and time to departure. Data: `agg_monitor` tables in mmametricsdb, loaded by agg_metrics_loader.py. Hourly runs cover departures from 2h ago to 72h ahead; the post-departure run (10-25 mins after take-off) adds booking, movement and DOB/document pair detail.  \n**Perfect** = live movements equal the passenger count. **Under** = more movements than passengers (same person not merged). **Over** = fewer movements than passengers (can also be a passenger whose data has not arrived). **Assessable** = bookings with a passenger count. Soft-deleted movements are left out (they are copies left by normal merges).\n\nThe panels above the line show the **latest hourly snapshot** and ignore the time picker; Accuracy Over Time uses it (snapshot time). For a day's figures by departure date, open **Aggregation Daily Report**."
    }
   },
   {
@@ -1653,6 +1653,219 @@
        {
         "id": "displayName",
         "value": "Over"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": 11,
+   "type": "barchart",
+   "title": "API Message Type Towards Departure (CI / DC)",
+   "datasource": {
+    "type": "datasource",
+    "uid": "-- Dashboard --"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 45,
+    "w": 24,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "datasource",
+      "uid": "-- Dashboard --"
+     },
+     "panelId": 2
+    }
+   ],
+   "description": "Live movements by what we hold: PNR only, or API with a check-in (CI) message, a departure confirmed (DC) message, or both. DC usually only arrives after take-off.",
+   "transformations": [
+    {
+     "id": "groupBy",
+     "options": {
+      "fields": {
+       "dep_bucket": {
+        "operation": "groupby",
+        "aggregations": []
+       },
+       "pnr_only_movements": {
+        "operation": "aggregate",
+        "aggregations": [
+         "sum"
+        ]
+       },
+       "api_ci_only_movements": {
+        "operation": "aggregate",
+        "aggregations": [
+         "sum"
+        ]
+       },
+       "api_dc_only_movements": {
+        "operation": "aggregate",
+        "aggregations": [
+         "sum"
+        ]
+       },
+       "api_ci_dc_movements": {
+        "operation": "aggregate",
+        "aggregations": [
+         "sum"
+        ]
+       },
+       "api_no_event_movements": {
+        "operation": "aggregate",
+        "aggregations": [
+         "sum"
+        ]
+       }
+      }
+     }
+    },
+    {
+     "id": "organize",
+     "options": {
+      "renameByName": {
+       "pnr_only_movements (sum)": "pnr_only_movements",
+       "api_ci_only_movements (sum)": "api_ci_only_movements",
+       "api_dc_only_movements (sum)": "api_dc_only_movements",
+       "api_ci_dc_movements (sum)": "api_ci_dc_movements",
+       "api_no_event_movements (sum)": "api_no_event_movements"
+      }
+     }
+    },
+    {
+     "id": "sortBy",
+     "options": {
+      "sort": [
+       {
+        "field": "dep_bucket"
+       }
+      ]
+     }
+    }
+   ],
+   "options": {
+    "xField": "dep_bucket",
+    "stacking": "percent",
+    "orientation": "vertical",
+    "showValue": "never",
+    "xTickLabelRotation": -30,
+    "barWidth": 0.9,
+    "groupWidth": 0.8,
+    "legend": {
+     "showLegend": true,
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "fillOpacity": 85,
+      "lineWidth": 0
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "pnr_only_movements"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "yellow"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "PNR only"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "api_ci_only_movements"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "light-blue"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "API: CI only"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "api_dc_only_movements"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "blue"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "API: DC only"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "api_ci_dc_movements"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "green"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "API: CI + DC"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "api_no_event_movements"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "gray"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "API: no event code"
        }
       ]
      }

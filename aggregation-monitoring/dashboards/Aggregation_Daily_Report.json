@@ -1,0 +1,1256 @@
+{
+ "__inputs": [
+  {
+   "name": "DS_AGG_MONITOR",
+   "label": "Aggregation metrics (Postgres)",
+   "description": "mmametricsdb as agg_reader",
+   "type": "datasource",
+   "pluginId": "grafana-postgresql-datasource",
+   "pluginName": "PostgreSQL"
+  }
+ ],
+ "__requires": [
+  {
+   "type": "datasource",
+   "id": "grafana-postgresql-datasource",
+   "name": "PostgreSQL",
+   "version": "1.0.0"
+  }
+ ],
+ "title": "Aggregation Daily Report",
+ "uid": "agg-daily-report-pg",
+ "tags": [
+  "aggregation"
+ ],
+ "timezone": "utc",
+ "schemaVersion": 39,
+ "version": 1,
+ "editable": true,
+ "graphTooltip": 1,
+ "time": {
+  "from": "now-7d/d",
+  "to": "now"
+ },
+ "refresh": "",
+ "templating": {
+  "list": [
+   {
+    "name": "env",
+    "label": "Environment",
+    "type": "query",
+    "datasource": {
+     "type": "grafana-postgresql-datasource",
+     "uid": "${DS_AGG_MONITOR}"
+    },
+    "query": "SELECT DISTINCT env FROM agg_monitor.run_log ORDER BY 1",
+    "definition": "SELECT DISTINCT env FROM agg_monitor.run_log ORDER BY 1",
+    "refresh": 2,
+    "sort": 1,
+    "hide": 0,
+    "multi": false,
+    "includeAll": false,
+    "current": {},
+    "options": [],
+    "regex": ""
+   },
+   {
+    "name": "carrier",
+    "label": "Carrier",
+    "type": "query",
+    "datasource": {
+     "type": "grafana-postgresql-datasource",
+     "uid": "${DS_AGG_MONITOR}"
+    },
+    "query": "SELECT DISTINCT f.carrier FROM agg_monitor.flight_snapshot f JOIN agg_monitor.run_log r USING (run_id) WHERE r.env = '${env}' AND r.run_type = 'post_departure' ORDER BY 1",
+    "definition": "SELECT DISTINCT f.carrier FROM agg_monitor.flight_snapshot f JOIN agg_monitor.run_log r USING (run_id) WHERE r.env = '${env}' AND r.run_type = 'post_departure' ORDER BY 1",
+    "refresh": 2,
+    "sort": 1,
+    "hide": 0,
+    "multi": false,
+    "includeAll": true,
+    "current": {
+     "text": "All",
+     "value": "$__all"
+    },
+    "options": [],
+    "regex": "",
+    "allValue": ".*"
+   },
+   {
+    "name": "cls",
+    "label": "Class",
+    "type": "custom",
+    "query": "Over-aggregated : over,Under-aggregated : under,Both : over|under",
+    "options": [
+     {
+      "text": "Over-aggregated",
+      "value": "over",
+      "selected": true
+     },
+     {
+      "text": "Under-aggregated",
+      "value": "under",
+      "selected": false
+     },
+     {
+      "text": "Both",
+      "value": "over|under",
+      "selected": false
+     }
+    ],
+    "current": {
+     "text": "Over-aggregated",
+     "value": "over"
+    },
+    "hide": 0,
+    "multi": false,
+    "includeAll": false
+   },
+   {
+    "name": "dobf",
+    "label": "Over-agg DOB filter",
+    "type": "custom",
+    "query": "All : all,Exclude same-DOB merges : exclude_same,Different-DOB merges only : diff_only",
+    "options": [
+     {
+      "text": "All",
+      "value": "all",
+      "selected": true
+     },
+     {
+      "text": "Exclude same-DOB merges",
+      "value": "exclude_same",
+      "selected": false
+     },
+     {
+      "text": "Different-DOB merges only",
+      "value": "diff_only",
+      "selected": false
+     }
+    ],
+    "current": {
+     "text": "All",
+     "value": "all"
+    },
+    "hide": 0,
+    "multi": false,
+    "includeAll": false
+   },
+   {
+    "name": "booking",
+    "label": "Booking",
+    "type": "textbox",
+    "query": "",
+    "current": {
+     "text": "",
+     "value": ""
+    },
+    "hide": 0,
+    "description": "Paste a booking id from the table to list its movements"
+   }
+  ]
+ },
+ "links": [
+  {
+   "title": "Aggregation dashboards",
+   "type": "dashboards",
+   "tags": [
+    "aggregation"
+   ],
+   "asDropdown": false,
+   "keepTime": true,
+   "includeVars": false
+  }
+ ],
+ "panels": [
+  {
+   "id": 1,
+   "type": "text",
+   "title": "About this report",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 4
+   },
+   "options": {
+    "mode": "markdown",
+    "content": "**Daily aggregation report** - the like-for-like for the metrics script. The **time picker selects scheduled departure** (e.g. pick 8 Dec 00:00-23:59). Each flight is counted once, from its **final post-departure snapshot** (10-25 mins after take-off), so a day's figures don't change between hourly runs.\n\nUse **Over-agg DOB filter** to drop over-aggregated bookings where the merged movements share a DOB, then dig into the rest. Booking and movement ids are the Cerberus ids, so they can be searched in Cerberus. No names, DOBs or document numbers are stored."
+   }
+  },
+  {
+   "id": 2,
+   "type": "stat",
+   "title": "Departures in range (final snapshot per flight)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 24,
+    "h": 5
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "WITH fin AS (\n  SELECT DISTINCT ON (f.flight_no, f.sched_dep_utc) f.*\n  FROM agg_monitor.flight_snapshot f\n  JOIN agg_monitor.run_log r ON r.run_id = f.run_id\n  WHERE r.status = 'OK' AND r.env = '${env}' AND r.run_type = 'post_departure' AND $__timeFilter(f.sched_dep_utc)\n    AND f.carrier ~ '^${carrier:raw}$'\n  ORDER BY f.flight_no, f.sched_dep_utc, f.run_id DESC)\nSELECT count(*) AS flights, sum(bookings) AS bookings, sum(assessable) AS assessable,\n       round(100.0 * sum(perfect) / nullif(sum(assessable), 0), 2) AS perfect_pct,\n       round(100.0 * sum(under) / nullif(sum(assessable), 0), 2) AS under_pct,\n       round(100.0 * sum(over) / nullif(sum(assessable), 0), 3) AS over_pct,\n       sum(under) AS under, sum(over) AS over, sum(no_pax) AS no_pax\nFROM fin"
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value_and_name",
+    "justifyMode": "center",
+    "orientation": "vertical"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "flights"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "text"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "Flights"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "bookings"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "blue"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "Bookings"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "assessable"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "text"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "Assessable"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "perfect_pct"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "green"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "Perfect %"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "under_pct"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "orange"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "Under %"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "over_pct"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "red"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "Over %"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "under"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "orange"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "Under"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "over"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "red"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "Over"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "no_pax"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "purple"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "No pax"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": 3,
+   "type": "table",
+   "title": "By departure day",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 9,
+    "w": 24,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "WITH fin AS (\n  SELECT DISTINCT ON (f.flight_no, f.sched_dep_utc) f.*\n  FROM agg_monitor.flight_snapshot f\n  JOIN agg_monitor.run_log r ON r.run_id = f.run_id\n  WHERE r.status = 'OK' AND r.env = '${env}' AND r.run_type = 'post_departure' AND $__timeFilter(f.sched_dep_utc)\n    AND f.carrier ~ '^${carrier:raw}$'\n  ORDER BY f.flight_no, f.sched_dep_utc, f.run_id DESC)\nSELECT to_char(date_trunc('day', sched_dep_utc AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day,\n       count(*) AS flights, sum(bookings) AS bookings, sum(assessable) AS assessable,\n       sum(perfect) AS perfect, sum(under) AS under, sum(over) AS over, sum(no_pax) AS no_pax,\n       round(100.0 * sum(perfect) / nullif(sum(assessable), 0), 2) AS perfect_pct,\n       round(100.0 * sum(under) / nullif(sum(assessable), 0), 2) AS under_pct,\n       round(100.0 * sum(over) / nullif(sum(assessable), 0), 3) AS over_pct,\n       sum(soft_deleted_movements) AS soft_deleted, sum(merged_into_soft_deleted) AS into_soft_deleted\nFROM fin GROUP BY 1 ORDER BY 1 DESC"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "day"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Departure day"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "flights"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Flights"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "bookings"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Bookings"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "assessable"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Assessable"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "perfect"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Perfect"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "under"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Under"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "over"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Over"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "no_pax"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "No pax"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "perfect_pct"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Perfect %"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "under_pct"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Under %"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "over_pct"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Over %"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "soft_deleted"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Soft-deleted"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "into_soft_deleted"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Into soft-deleted"
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true
+   }
+  },
+  {
+   "id": 4,
+   "type": "barchart",
+   "title": "Why bookings are over-aggregated",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "description": "Over-aggregated = fewer live movements than passengers. Different DOBs merged = two different people merged (the real concern). Same DOB = likely the same person, twins or a dummy DOB.",
+   "gridPos": {
+    "x": 0,
+    "y": 17,
+    "w": 12,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "WITH fin AS (\n  SELECT DISTINCT ON (f.flight_no, f.sched_dep_utc) f.*\n  FROM agg_monitor.flight_snapshot f\n  JOIN agg_monitor.run_log r ON r.run_id = f.run_id\n  WHERE r.status = 'OK' AND r.env = '${env}' AND r.run_type = 'post_departure' AND $__timeFilter(f.sched_dep_utc)\n    AND f.carrier ~ '^${carrier:raw}$'\n  ORDER BY f.flight_no, f.sched_dep_utc, f.run_id DESC),\nb AS (\n  SELECT b.*,\n         CASE WHEN b.class <> 'over' THEN NULL\n              WHEN b.merged_diff_dob > 0 THEN 'Different DOBs merged'\n              WHEN b.merged_same_dob > 0 THEN 'Same DOB merged'\n              WHEN b.merged_same_doc > 0 THEN 'Same document merged'\n              WHEN b.merged_into_soft_deleted > 0 THEN 'Merged into soft-deleted'\n              WHEN b.movements_soft_deleted > 0 THEN 'Merged, DOB not comparable'\n              ELSE 'No merge - passenger missing' END AS over_reason,\n         CASE WHEN b.merged > 0 AND b.api_only = 0 AND b.pnr_only = 0 THEN 'All API+PNR'\n              WHEN b.pnr_only > 0 AND b.api_only = 0 AND b.merged = 0 THEN 'PNR only'\n              WHEN b.api_only > 0 AND b.pnr_only = 0 AND b.merged = 0 THEN 'API only'\n              ELSE 'Mixed' END AS source_mix\n  FROM agg_monitor.booking_detail b\n  WHERE b.run_id IN (SELECT run_id FROM fin) AND b.class IN ('over', 'under'))\nSELECT over_reason, count(*) AS bookings FROM b WHERE class = 'over' GROUP BY 1 ORDER BY 2 DESC"
+    }
+   ],
+   "options": {
+    "xField": "over_reason",
+    "orientation": "horizontal",
+    "showValue": "always",
+    "legend": {
+     "showLegend": false
+    },
+    "tooltip": {
+     "mode": "single"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "red"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "bookings"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Bookings"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": 5,
+   "type": "barchart",
+   "title": "Problem bookings by source",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "description": "Which sources the problem bookings came from. API/PNR split under-aggregation shows as Mixed.",
+   "gridPos": {
+    "x": 12,
+    "y": 17,
+    "w": 12,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "WITH fin AS (\n  SELECT DISTINCT ON (f.flight_no, f.sched_dep_utc) f.*\n  FROM agg_monitor.flight_snapshot f\n  JOIN agg_monitor.run_log r ON r.run_id = f.run_id\n  WHERE r.status = 'OK' AND r.env = '${env}' AND r.run_type = 'post_departure' AND $__timeFilter(f.sched_dep_utc)\n    AND f.carrier ~ '^${carrier:raw}$'\n  ORDER BY f.flight_no, f.sched_dep_utc, f.run_id DESC),\nb AS (\n  SELECT b.*,\n         CASE WHEN b.class <> 'over' THEN NULL\n              WHEN b.merged_diff_dob > 0 THEN 'Different DOBs merged'\n              WHEN b.merged_same_dob > 0 THEN 'Same DOB merged'\n              WHEN b.merged_same_doc > 0 THEN 'Same document merged'\n              WHEN b.merged_into_soft_deleted > 0 THEN 'Merged into soft-deleted'\n              WHEN b.movements_soft_deleted > 0 THEN 'Merged, DOB not comparable'\n              ELSE 'No merge - passenger missing' END AS over_reason,\n         CASE WHEN b.merged > 0 AND b.api_only = 0 AND b.pnr_only = 0 THEN 'All API+PNR'\n              WHEN b.pnr_only > 0 AND b.api_only = 0 AND b.merged = 0 THEN 'PNR only'\n              WHEN b.api_only > 0 AND b.pnr_only = 0 AND b.merged = 0 THEN 'API only'\n              ELSE 'Mixed' END AS source_mix\n  FROM agg_monitor.booking_detail b\n  WHERE b.run_id IN (SELECT run_id FROM fin) AND b.class IN ('over', 'under'))\nSELECT source_mix, count(*) FILTER (WHERE class = 'under') AS under, count(*) FILTER (WHERE class = 'over') AS over\nFROM b GROUP BY 1 ORDER BY 1"
+    }
+   ],
+   "options": {
+    "xField": "source_mix",
+    "stacking": "normal",
+    "orientation": "vertical",
+    "showValue": "auto",
+    "legend": {
+     "showLegend": true,
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "fillOpacity": 85,
+      "lineWidth": 0
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "under"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "orange"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "Under"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "over"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "red"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "Over"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": 6,
+   "type": "table",
+   "title": "Problem bookings (Class and Over-agg DOB filters apply)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "description": "One row per booking from its flight's final snapshot. Booking id is the Cerberus booking movement id. Type it in \"Booking\" above to see its movements.",
+   "gridPos": {
+    "x": 0,
+    "y": 26,
+    "w": 24,
+    "h": 11
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "WITH fin AS (\n  SELECT DISTINCT ON (f.flight_no, f.sched_dep_utc) f.*\n  FROM agg_monitor.flight_snapshot f\n  JOIN agg_monitor.run_log r ON r.run_id = f.run_id\n  WHERE r.status = 'OK' AND r.env = '${env}' AND r.run_type = 'post_departure' AND $__timeFilter(f.sched_dep_utc)\n    AND f.carrier ~ '^${carrier:raw}$'\n  ORDER BY f.flight_no, f.sched_dep_utc, f.run_id DESC),\nb AS (\n  SELECT b.*,\n         CASE WHEN b.class <> 'over' THEN NULL\n              WHEN b.merged_diff_dob > 0 THEN 'Different DOBs merged'\n              WHEN b.merged_same_dob > 0 THEN 'Same DOB merged'\n              WHEN b.merged_same_doc > 0 THEN 'Same document merged'\n              WHEN b.merged_into_soft_deleted > 0 THEN 'Merged into soft-deleted'\n              WHEN b.movements_soft_deleted > 0 THEN 'Merged, DOB not comparable'\n              ELSE 'No merge - passenger missing' END AS over_reason,\n         CASE WHEN b.merged > 0 AND b.api_only = 0 AND b.pnr_only = 0 THEN 'All API+PNR'\n              WHEN b.pnr_only > 0 AND b.api_only = 0 AND b.merged = 0 THEN 'PNR only'\n              WHEN b.api_only > 0 AND b.pnr_only = 0 AND b.merged = 0 THEN 'API only'\n              ELSE 'Mixed' END AS source_mix\n  FROM agg_monitor.booking_detail b\n  WHERE b.run_id IN (SELECT run_id FROM fin) AND b.class IN ('over', 'under'))\nSELECT b.booking_ref_hash, b.flight_no, b.sched_dep_utc, b.class, b.under_type, b.over_reason, b.source_mix,\n       b.pax_expected, b.movements_live, b.movements_soft_deleted, b.api_only, b.pnr_only, b.merged,\n       b.merged_same_dob, b.merged_diff_dob, b.merged_same_doc, b.merged_into_soft_deleted, b.merged_into_other_booking,\n       b.pairs_dob_match, b.pairs_doc_match, b.dob_conflict\nFROM b\nWHERE b.class ~ '^(${cls:raw})$' AND ('${dobf:raw}' = 'all'\n       OR ('${dobf:raw}' = 'exclude_same' AND NOT (b.merged_same_dob > 0 AND b.merged_diff_dob = 0))\n       OR ('${dobf:raw}' = 'diff_only' AND b.merged_diff_dob > 0))\nORDER BY b.class DESC, b.over_reason, b.flight_no"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "booking_ref_hash"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Booking id"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "flight_no"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Flight"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "sched_dep_utc"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Departure"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "class"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Class"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "under_type"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Under type"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "over_reason"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Over reason"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "source_mix"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Sources"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "pax_expected"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Pax"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "movements_live"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Live movements"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "movements_soft_deleted"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Soft-deleted"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "api_only"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "API only"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "pnr_only"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "PNR only"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "merged"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "API+PNR"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "merged_same_dob"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Merges same DOB"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "merged_diff_dob"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Merges diff DOB"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "merged_same_doc"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Merges same doc"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "merged_into_soft_deleted"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Into soft-deleted"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "merged_into_other_booking"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Into other booking"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "pairs_dob_match"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "DOB pairs"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "pairs_doc_match"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Doc pairs"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "dob_conflict"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "DOB conflicts"
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true
+   }
+  },
+  {
+   "id": 7,
+   "type": "table",
+   "title": "Movements for the booking in \"Booking\"",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_AGG_MONITOR}"
+   },
+   "description": "Movement id is the Cerberus movement id (search it with the APIDQ:S= or PNR:S= prefix). For a soft-deleted movement, the last columns compare it with the movement it merged into.",
+   "gridPos": {
+    "x": 0,
+    "y": 37,
+    "w": 24,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_AGG_MONITOR}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "WITH fin AS (\n  SELECT DISTINCT ON (f.flight_no, f.sched_dep_utc) f.*\n  FROM agg_monitor.flight_snapshot f\n  JOIN agg_monitor.run_log r ON r.run_id = f.run_id\n  WHERE r.status = 'OK' AND r.env = '${env}' AND r.run_type = 'post_departure' AND $__timeFilter(f.sched_dep_utc)\n    AND f.carrier ~ '^${carrier:raw}$'\n  ORDER BY f.flight_no, f.sched_dep_utc, f.run_id DESC)\nSELECT m.movement_hash, m.source, m.api_event, m.messages, m.soft_deleted::text AS soft_deleted, m.merged_into_hash,\n       m.merged_same_dob::text AS merged_same_dob, m.merged_same_doc::text AS merged_same_doc, m.merged_name_match,\n       m.merged_into_soft_deleted::text AS merged_into_soft_deleted, m.name_present::text AS name_present,\n       m.dob_present::text AS dob_present, m.doc_present::text AS doc_present, m.svx_id_count, m.pole_id_count\nFROM agg_monitor.movement_detail m\nWHERE m.run_id IN (SELECT run_id FROM fin) AND m.booking_ref_hash = '${booking}'\nORDER BY m.soft_deleted, m.movement_hash"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "movement_hash"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Movement id"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "source"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Source"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "api_event"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "API messages"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "messages"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Messages"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "soft_deleted"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Soft-deleted"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "merged_into_hash"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Merged into"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "merged_same_dob"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Same DOB as target"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "merged_same_doc"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Same doc as target"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "merged_name_match"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Name vs target"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "merged_into_soft_deleted"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Target soft-deleted"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "name_present"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Name"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "dob_present"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "DOB"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "doc_present"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Document"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "svx_id_count"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "SVX ids"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "pole_id_count"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "POLE ids"
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true
+   }
+  }
+ ]
+}
