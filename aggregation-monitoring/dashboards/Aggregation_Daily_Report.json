@@ -202,7 +202,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH fin AS (\n  SELECT DISTINCT ON (f.flight_no, f.sched_dep_utc) f.*\n  FROM agg_monitor.flight_snapshot f\n  JOIN agg_monitor.run_log r ON r.run_id = f.run_id\n  WHERE r.status = 'OK' AND r.env = '${env}' AND r.run_type = 'post_departure' AND $__timeFilter(f.sched_dep_utc)\n    AND f.carrier ~ '^${carrier:raw}$'\n  ORDER BY f.flight_no, f.sched_dep_utc, f.run_id DESC)\nSELECT count(*) AS flights, sum(bookings) AS bookings, sum(assessable) AS assessable,\n       round(100.0 * sum(perfect) / nullif(sum(assessable), 0), 2) AS perfect_pct,\n       round(100.0 * sum(under) / nullif(sum(assessable), 0), 2) AS under_pct,\n       round(100.0 * sum(over) / nullif(sum(assessable), 0), 3) AS over_pct,\n       sum(under) AS under, sum(over) AS over, sum(no_pax) AS no_pax\nFROM fin"
+     "rawSql": "WITH fin AS (\n  SELECT DISTINCT ON (f.flight_no, f.sched_dep_utc) f.*\n  FROM agg_monitor.flight_snapshot f\n  JOIN agg_monitor.run_log r ON r.run_id = f.run_id\n  WHERE r.status = 'OK' AND r.env = '${env}' AND r.run_type = 'post_departure' AND $__timeFilter(f.sched_dep_utc)\n    AND f.carrier ~ '^${carrier:raw}$'\n  ORDER BY f.flight_no, f.sched_dep_utc, f.run_id DESC)\nSELECT count(*) AS flights, sum(bookings) AS bookings, sum(assessable) AS assessable,\n       round(100.0 * sum(perfect) / nullif(sum(assessable), 0), 1) AS perfect_pct,\n       round(100.0 * sum(under) / nullif(sum(assessable), 0), 1) AS under_pct,\n       round(100.0 * sum(over) / nullif(sum(assessable), 0), 1) AS over_pct,\n       sum(under) AS under, sum(over) AS over, sum(no_pax) AS no_pax\nFROM fin"
     }
    ],
    "options": {
@@ -300,6 +300,10 @@
        {
         "id": "displayName",
         "value": "Perfect %"
+       },
+       {
+        "id": "decimals",
+        "value": 1
        }
       ]
      },
@@ -319,6 +323,10 @@
        {
         "id": "displayName",
         "value": "Under %"
+       },
+       {
+        "id": "decimals",
+        "value": 1
        }
       ]
      },
@@ -338,6 +346,10 @@
        {
         "id": "displayName",
         "value": "Over %"
+       },
+       {
+        "id": "decimals",
+        "value": 1
        }
       ]
      },
@@ -618,7 +630,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH fin AS (\n  SELECT DISTINCT ON (f.flight_no, f.sched_dep_utc) f.*\n  FROM agg_monitor.flight_snapshot f\n  JOIN agg_monitor.run_log r ON r.run_id = f.run_id\n  WHERE r.status = 'OK' AND r.env = '${env}' AND r.run_type = 'post_departure' AND $__timeFilter(f.sched_dep_utc)\n    AND f.carrier ~ '^${carrier:raw}$'\n  ORDER BY f.flight_no, f.sched_dep_utc, f.run_id DESC),\nb AS (\n  SELECT b.*,\n         CASE WHEN b.class <> 'over' THEN NULL\n              WHEN b.merged_diff_dob > 0 THEN 'Different DOBs merged'\n              WHEN b.merged_same_dob > 0 THEN 'Same DOB merged'\n              WHEN b.merged_same_doc > 0 THEN 'Same document merged'\n              WHEN b.merged_into_soft_deleted > 0 THEN 'Merged into soft-deleted'\n              WHEN b.movements_soft_deleted > 0 THEN 'Merged, DOB not comparable'\n              ELSE 'No merge - passenger missing' END AS over_reason,\n         CASE WHEN b.merged > 0 AND b.api_only = 0 AND b.pnr_only = 0 THEN 'All API+PNR'\n              WHEN b.pnr_only > 0 AND b.api_only = 0 AND b.merged = 0 THEN 'PNR only'\n              WHEN b.api_only > 0 AND b.pnr_only = 0 AND b.merged = 0 THEN 'API only'\n              ELSE 'Mixed' END AS source_mix\n  FROM agg_monitor.booking_detail b\n  WHERE b.run_id IN (SELECT run_id FROM fin) AND b.class IN ('over', 'under'))\nSELECT over_reason, count(*) AS bookings FROM b WHERE class = 'over' GROUP BY 1 ORDER BY 2 DESC"
+     "rawSql": "WITH fin AS (\n  SELECT DISTINCT ON (f.flight_no, f.sched_dep_utc) f.*\n  FROM agg_monitor.flight_snapshot f\n  JOIN agg_monitor.run_log r ON r.run_id = f.run_id\n  WHERE r.status = 'OK' AND r.env = '${env}' AND r.run_type = 'post_departure' AND $__timeFilter(f.sched_dep_utc)\n    AND f.carrier ~ '^${carrier:raw}$'\n  ORDER BY f.flight_no, f.sched_dep_utc, f.run_id DESC),\nb AS (\n  SELECT b.*,\n         CASE WHEN b.class <> 'over' THEN NULL\n              WHEN b.merged_diff_dob > 0 THEN 'Different DOBs merged'\n              WHEN b.merged_same_dob > 0 THEN 'Same DOB merged'\n              WHEN b.merged_same_doc > 0 THEN 'Same document merged'\n              WHEN b.merged_into_soft_deleted > 0 THEN 'Merged into soft-deleted'\n              WHEN b.movements_soft_deleted > 0 THEN 'Merged, DOB not comparable'\n              ELSE 'No merge trail (combined at load or pax missing)' END AS over_reason,\n         CASE WHEN b.merged > 0 AND b.api_only = 0 AND b.pnr_only = 0 THEN 'All API+PNR'\n              WHEN b.pnr_only > 0 AND b.api_only = 0 AND b.merged = 0 THEN 'PNR only'\n              WHEN b.api_only > 0 AND b.pnr_only = 0 AND b.merged = 0 THEN 'API only'\n              ELSE 'Mixed' END AS source_mix\n  FROM agg_monitor.booking_detail b\n  WHERE b.run_id IN (SELECT run_id FROM fin) AND b.class IN ('over', 'under'))\nSELECT over_reason, count(*) AS bookings FROM b WHERE class = 'over' GROUP BY 1 ORDER BY 2 DESC"
     }
    ],
    "options": {
@@ -680,7 +692,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH fin AS (\n  SELECT DISTINCT ON (f.flight_no, f.sched_dep_utc) f.*\n  FROM agg_monitor.flight_snapshot f\n  JOIN agg_monitor.run_log r ON r.run_id = f.run_id\n  WHERE r.status = 'OK' AND r.env = '${env}' AND r.run_type = 'post_departure' AND $__timeFilter(f.sched_dep_utc)\n    AND f.carrier ~ '^${carrier:raw}$'\n  ORDER BY f.flight_no, f.sched_dep_utc, f.run_id DESC),\nb AS (\n  SELECT b.*,\n         CASE WHEN b.class <> 'over' THEN NULL\n              WHEN b.merged_diff_dob > 0 THEN 'Different DOBs merged'\n              WHEN b.merged_same_dob > 0 THEN 'Same DOB merged'\n              WHEN b.merged_same_doc > 0 THEN 'Same document merged'\n              WHEN b.merged_into_soft_deleted > 0 THEN 'Merged into soft-deleted'\n              WHEN b.movements_soft_deleted > 0 THEN 'Merged, DOB not comparable'\n              ELSE 'No merge - passenger missing' END AS over_reason,\n         CASE WHEN b.merged > 0 AND b.api_only = 0 AND b.pnr_only = 0 THEN 'All API+PNR'\n              WHEN b.pnr_only > 0 AND b.api_only = 0 AND b.merged = 0 THEN 'PNR only'\n              WHEN b.api_only > 0 AND b.pnr_only = 0 AND b.merged = 0 THEN 'API only'\n              ELSE 'Mixed' END AS source_mix\n  FROM agg_monitor.booking_detail b\n  WHERE b.run_id IN (SELECT run_id FROM fin) AND b.class IN ('over', 'under'))\nSELECT source_mix, count(*) FILTER (WHERE class = 'under') AS under, count(*) FILTER (WHERE class = 'over') AS over\nFROM b GROUP BY 1 ORDER BY 1"
+     "rawSql": "WITH fin AS (\n  SELECT DISTINCT ON (f.flight_no, f.sched_dep_utc) f.*\n  FROM agg_monitor.flight_snapshot f\n  JOIN agg_monitor.run_log r ON r.run_id = f.run_id\n  WHERE r.status = 'OK' AND r.env = '${env}' AND r.run_type = 'post_departure' AND $__timeFilter(f.sched_dep_utc)\n    AND f.carrier ~ '^${carrier:raw}$'\n  ORDER BY f.flight_no, f.sched_dep_utc, f.run_id DESC),\nb AS (\n  SELECT b.*,\n         CASE WHEN b.class <> 'over' THEN NULL\n              WHEN b.merged_diff_dob > 0 THEN 'Different DOBs merged'\n              WHEN b.merged_same_dob > 0 THEN 'Same DOB merged'\n              WHEN b.merged_same_doc > 0 THEN 'Same document merged'\n              WHEN b.merged_into_soft_deleted > 0 THEN 'Merged into soft-deleted'\n              WHEN b.movements_soft_deleted > 0 THEN 'Merged, DOB not comparable'\n              ELSE 'No merge trail (combined at load or pax missing)' END AS over_reason,\n         CASE WHEN b.merged > 0 AND b.api_only = 0 AND b.pnr_only = 0 THEN 'All API+PNR'\n              WHEN b.pnr_only > 0 AND b.api_only = 0 AND b.merged = 0 THEN 'PNR only'\n              WHEN b.api_only > 0 AND b.pnr_only = 0 AND b.merged = 0 THEN 'API only'\n              ELSE 'Mixed' END AS source_mix\n  FROM agg_monitor.booking_detail b\n  WHERE b.run_id IN (SELECT run_id FROM fin) AND b.class IN ('over', 'under'))\nSELECT source_mix, count(*) FILTER (WHERE class = 'under') AS under, count(*) FILTER (WHERE class = 'over') AS over\nFROM b GROUP BY 1 ORDER BY 1"
     }
    ],
    "options": {
@@ -771,7 +783,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH fin AS (\n  SELECT DISTINCT ON (f.flight_no, f.sched_dep_utc) f.*\n  FROM agg_monitor.flight_snapshot f\n  JOIN agg_monitor.run_log r ON r.run_id = f.run_id\n  WHERE r.status = 'OK' AND r.env = '${env}' AND r.run_type = 'post_departure' AND $__timeFilter(f.sched_dep_utc)\n    AND f.carrier ~ '^${carrier:raw}$'\n  ORDER BY f.flight_no, f.sched_dep_utc, f.run_id DESC),\nb AS (\n  SELECT b.*,\n         CASE WHEN b.class <> 'over' THEN NULL\n              WHEN b.merged_diff_dob > 0 THEN 'Different DOBs merged'\n              WHEN b.merged_same_dob > 0 THEN 'Same DOB merged'\n              WHEN b.merged_same_doc > 0 THEN 'Same document merged'\n              WHEN b.merged_into_soft_deleted > 0 THEN 'Merged into soft-deleted'\n              WHEN b.movements_soft_deleted > 0 THEN 'Merged, DOB not comparable'\n              ELSE 'No merge - passenger missing' END AS over_reason,\n         CASE WHEN b.merged > 0 AND b.api_only = 0 AND b.pnr_only = 0 THEN 'All API+PNR'\n              WHEN b.pnr_only > 0 AND b.api_only = 0 AND b.merged = 0 THEN 'PNR only'\n              WHEN b.api_only > 0 AND b.pnr_only = 0 AND b.merged = 0 THEN 'API only'\n              ELSE 'Mixed' END AS source_mix\n  FROM agg_monitor.booking_detail b\n  WHERE b.run_id IN (SELECT run_id FROM fin) AND b.class IN ('over', 'under'))\nSELECT b.booking_ref_hash, b.flight_no, b.sched_dep_utc, b.class, b.under_type, b.over_reason, b.source_mix,\n       b.pax_expected, b.movements_live, b.movements_soft_deleted, b.api_only, b.pnr_only, b.merged,\n       b.merged_same_dob, b.merged_diff_dob, b.merged_same_doc, b.merged_into_soft_deleted, b.merged_into_other_booking,\n       b.pairs_dob_match, b.pairs_doc_match, b.dob_conflict\nFROM b\nWHERE b.class ~ '^(${cls:raw})$' AND ('${dobf:raw}' = 'all'\n       OR ('${dobf:raw}' = 'exclude_same' AND NOT (b.merged_same_dob > 0 AND b.merged_diff_dob = 0))\n       OR ('${dobf:raw}' = 'diff_only' AND b.merged_diff_dob > 0))\nORDER BY b.class DESC, b.over_reason, b.flight_no"
+     "rawSql": "WITH fin AS (\n  SELECT DISTINCT ON (f.flight_no, f.sched_dep_utc) f.*\n  FROM agg_monitor.flight_snapshot f\n  JOIN agg_monitor.run_log r ON r.run_id = f.run_id\n  WHERE r.status = 'OK' AND r.env = '${env}' AND r.run_type = 'post_departure' AND $__timeFilter(f.sched_dep_utc)\n    AND f.carrier ~ '^${carrier:raw}$'\n  ORDER BY f.flight_no, f.sched_dep_utc, f.run_id DESC),\nb AS (\n  SELECT b.*,\n         CASE WHEN b.class <> 'over' THEN NULL\n              WHEN b.merged_diff_dob > 0 THEN 'Different DOBs merged'\n              WHEN b.merged_same_dob > 0 THEN 'Same DOB merged'\n              WHEN b.merged_same_doc > 0 THEN 'Same document merged'\n              WHEN b.merged_into_soft_deleted > 0 THEN 'Merged into soft-deleted'\n              WHEN b.movements_soft_deleted > 0 THEN 'Merged, DOB not comparable'\n              ELSE 'No merge trail (combined at load or pax missing)' END AS over_reason,\n         CASE WHEN b.merged > 0 AND b.api_only = 0 AND b.pnr_only = 0 THEN 'All API+PNR'\n              WHEN b.pnr_only > 0 AND b.api_only = 0 AND b.merged = 0 THEN 'PNR only'\n              WHEN b.api_only > 0 AND b.pnr_only = 0 AND b.merged = 0 THEN 'API only'\n              ELSE 'Mixed' END AS source_mix\n  FROM agg_monitor.booking_detail b\n  WHERE b.run_id IN (SELECT run_id FROM fin) AND b.class IN ('over', 'under'))\nSELECT b.booking_ref_hash, b.flight_no, b.sched_dep_utc, b.class, b.under_type, b.over_reason, b.source_mix,\n       b.pax_expected, b.movements_live, b.movements_soft_deleted, b.api_only, b.pnr_only, b.merged,\n       b.merged_same_dob, b.merged_diff_dob, b.merged_same_doc, b.merged_into_soft_deleted, b.merged_into_other_booking,\n       b.pairs_dob_match, b.pairs_doc_match, b.dob_conflict\nFROM b\nWHERE b.class ~ '^(${cls:raw})$' AND ('${dobf:raw}' = 'all'\n       OR ('${dobf:raw}' = 'exclude_same' AND NOT (b.merged_same_dob > 0 AND b.merged_diff_dob = 0))\n       OR ('${dobf:raw}' = 'diff_only' AND b.merged_diff_dob > 0))\nORDER BY b.class DESC, b.over_reason, b.flight_no"
     }
    ],
    "fieldConfig": {
