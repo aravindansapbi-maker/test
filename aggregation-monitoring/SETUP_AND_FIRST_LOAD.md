@@ -5,6 +5,7 @@ Order: **A** first load from the SIT pod → **B** check the numbers in the DB �
 You need these files:
 
 - `agg_metrics_loader.py`
+- `Aggregation_Daily_Report.json`
 - `Aggregation_Quality_by_Departure.json`
 - `Aggregation_Drill_Down.json`
 - `Aggregation_Flight_Report.json`
@@ -140,7 +141,7 @@ If the test times out, Grafana can't reach the RDS over the network: a security 
 
 ---
 
-## D. Import the three dashboards
+## D. Import the four dashboards
 
 **Dashboards → New → Import → Upload JSON file**
 
@@ -176,7 +177,7 @@ If the import screen doesn't offer your Postgres data source, your Grafana is ol
 
 **Show:**
 
-- The three dashboards on real SIT data.
+- The four dashboards on real SIT data.
 - `run_log` with a few hourly runs and the post-departure run.
 
 **Ask:**
