@@ -1,0 +1,3 @@
+databaseChangeLog:
+  - include:
+      file: metrics-store/1-agg-monitor-baseline-changelog.yaml

@@ -1,0 +1,48 @@
+# MMA-41617 Aggregation monitoring: reporting tables for the Grafana aggregation dashboards.
+# Database: mmametricsdb. Schema: agg_monitor.
+# The SQL for each changeset is in metrics-store/changes so it can be read and reviewed as plain SQL.
+databaseChangeLog:
+  - changeSet:
+      author: MMA-41617
+      id: MMA-41617_1
+      comment: Roles agg_owner and agg_reader (created only if missing) and schema agg_monitor
+      changes:
+        - sqlFile:
+            path: metrics-store/changes/agg_monitor_roles_and_schema.sql
+            splitStatements: false
+      rollback:
+        - sql:
+            sql: DROP SCHEMA agg_monitor;
+
+  - changeSet:
+      author: MMA-41617
+      id: MMA-41617_2
+      comment: Six agg_monitor tables with their indexes and column comments
+      changes:
+        - sqlFile:
+            path: metrics-store/changes/agg_monitor_tables.sql
+      rollback:
+        - sql:
+            sql: >
+              DROP TABLE agg_monitor.movement_pair;
+              DROP TABLE agg_monitor.movement_detail;
+              DROP TABLE agg_monitor.booking_detail;
+              DROP TABLE agg_monitor.flight_snapshot;
+              DROP TABLE agg_monitor.summary_snapshot;
+              DROP TABLE agg_monitor.run_log;
+
+  - changeSet:
+      author: MMA-41617
+      id: MMA-41617_3
+      comment: Grants - agg_owner reads and writes, agg_reader reads only
+      changes:
+        - sqlFile:
+            path: metrics-store/changes/agg_monitor_grants.sql
+      rollback:
+        - sql:
+            sql: >
+              ALTER DEFAULT PRIVILEGES IN SCHEMA agg_monitor REVOKE ALL ON TABLES FROM agg_owner, agg_reader;
+              ALTER DEFAULT PRIVILEGES IN SCHEMA agg_monitor REVOKE ALL ON SEQUENCES FROM agg_owner;
+              REVOKE ALL ON ALL TABLES IN SCHEMA agg_monitor FROM agg_owner, agg_reader;
+              REVOKE ALL ON ALL SEQUENCES IN SCHEMA agg_monitor FROM agg_owner;
+              REVOKE ALL ON SCHEMA agg_monitor FROM agg_owner, agg_reader;
